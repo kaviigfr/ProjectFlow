@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ProjectFlow frontend
 
-## Getting Started
+Next.js App Router, TypeScript, Tailwind CSS, and Supabase Auth.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. Run `npm install` in `frontend`.
+2. Copy `.env.local.example` to `.env.local` and replace the Supabase URL and
+   publishable-key placeholders with your project's public settings. Never use a
+   service-role key, JWT signing secret, database password, or private key here.
+3. Keep `NEXT_PUBLIC_API_URL=http://localhost:8080` for the local backend.
+4. Keep `NEXT_PUBLIC_SITE_URL=http://localhost:3000` for local confirmation links.
+5. In Supabase Auth URL Configuration, set the local Site URL and allow
+   `http://localhost:3000/auth/callback` as a redirect URL. Add the exact HTTPS
+   production origin and callback URL before deploying.
+6. Run `npm run dev` and open `http://localhost:3000`.
+
+The `.env.local` file is ignored. The example is intentionally trackable.
+`NEXT_PUBLIC_*` values are public configuration, not secrets; rebuild/restart after
+changing them. For deployment, the API URL must be reachable from the Next.js
+server (localhost means that server/container), and production origins must use HTTPS.
+
+## Authentication and protection
+
+- `/login`: password login through a Server Action using `signInWithPassword`.
+- `/register`: validated full name, email, password, and confirmation through
+  `signUp`. Full name is stored as Auth user metadata only. No
+  `projectflow.app_users` row or organization membership is created.
+- With email confirmation enabled, signup normally returns no session: the page
+  asks the user to check their email. Default Supabase PKCE email links return to
+  `/auth/callback`, which exchanges the code and redirects to the dashboard.
+  Open the link in the same browser used to register, since PKCE needs that
+  browser's verifier cookie. If the link opens elsewhere, confirm the email and
+  sign in manually. Custom email templates must preserve the confirmation flow.
+- With confirmation disabled, signup receives a session and opens the dashboard
+  immediately. Account-existence responses remain intentionally generic.
+- All authentication uses `@supabase/ssr` on the server, with HttpOnly,
+  SameSite=Lax cookies and Secure cookies in production. There is no browser
+  Supabase client or localStorage token store. Next.js Server Actions perform
+  mutations with the framework's origin checks. Keep those checks enabled.
+- `src/proxy.ts` refreshes sessions and propagates cookie changes to the request
+  and response. The dashboard independently calls `getUser()` before rendering
+  account content. A cookie or client-side redirect alone never grants access.
+- `/api/users/me` independently verifies identity with `getUser()`, retrieves the
+  session token only afterward, and sends it to Spring Boot's
+  `/api/v1/users/me` using `Authorization: Bearer ...`. The browser receives only
+  the user ID or a sanitized error, never the token. Requests and responses are
+  uncached, with a 10-second backend timeout and redirects disabled.
+- Logout uses a Server Action and signs out this browser's session. Already issued
+  JWTs may remain valid at the backend until expiry. Other browsers stay signed in.
+
+## Checks
+
+```sh
+npm run lint
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The production build uses Next.js's supported webpack option and Tailwind's
+standard PostCSS plugin. This avoids a Turbopack CSS-worker port-binding failure
+in restricted build environments. Development still uses Next.js's default bundler.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Manual checks with a configured Supabase project and running backend:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Open `/dashboard` signed out: protected content must not render; login opens.
+2. Request `/api/users/me` signed out: HTTP 401 with a generic message.
+3. Register with mismatched passwords: validation error; no signup request.
+4. Register with email confirmation enabled: inbox instructions, then confirmation
+   and login. Verify the full name appears only in Auth metadata.
+5. Test incorrect credentials and unconfirmed email messages; submit buttons show
+   pending state and prevent repeat submissions.
+6. Sign in: dashboard shows email and the UUID verified by the backend.
+7. Stop the backend: API error and retry appear, while logout remains usable.
+8. Test backend 401: sign-in guidance appears without leaking provider details.
+9. Sign out and reload `/dashboard`: access is denied. Test session expiry/refresh.
+10. Check keyboard navigation and narrow mobile layouts.
 
-## Learn More
+## Scope and limitations
 
-To learn more about Next.js, take a look at the following resources:
+No organization authorization, application-profile provisioning, password reset,
+confirmation-email resend, CAPTCHA, or MFA UI is included in Phase 4B. Configure
+Supabase password policy, rate limits, email delivery, and confirmation settings
+for production. Network failures during verification deny access. Live authentication
+requires your environment and cannot be verified by lint/build alone.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Login diagnostics
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The login form invokes a Next.js Server Action, which calls Supabase Auth directly.
+Spring Boot is contacted only for the authenticated dashboard identity check.
+If an existing account cannot sign in, ensure the frontend Supabase URL and
+publishable key belong to the same project as the account and backend issuer.
+Changing only the URL without its matching key is not sufficient. Restart Next.js
+after updating local environment configuration; rebuild production artifacts.
 
-## Deploy on Vercel
+Server-terminal diagnostics use the `[ProjectFlow auth]` prefix and include only
+an allowlisted operation, an allowlisted error code (or `unknown`), and a numeric
+HTTP status (or `null`). Provider messages, full errors, credentials, email
+addresses, environment values, tokens, and cookie contents are never logged by
+these diagnostics. Only `invalid_credentials` maps to email/password guidance;
+configuration, rate-limit, and service failures receive distinct messages.
+Cookie persistence failures in actions and callback handlers now propagate instead
+of being silently ignored; read-only Server Components still rely on proxy refresh.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Run the error-mapping and diagnostic-redaction checks on Node.js 22.18+ with:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```sh
+node --test tests/auth-errors.test.mjs
+```

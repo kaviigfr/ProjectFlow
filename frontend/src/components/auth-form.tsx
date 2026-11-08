@@ -1,0 +1,37 @@
+"use client";
+
+import { useActionState } from "react";
+import Link from "next/link";
+import { authenticate, type AuthState } from "@/app/auth/actions";
+
+export function AuthForm({ mode, configured, confirmationFailed = false }: {
+  mode: "login" | "register"; configured: boolean; confirmationFailed?: boolean;
+}) {
+  const [state, action, pending] = useActionState(authenticate.bind(null, mode), {} as AuthState);
+  const register = mode === "register";
+  return (
+    <>
+      <p className="eyebrow">{register ? "START SOMETHING GREAT" : "YOUR WORK, TOGETHER"}</p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">{register ? "Create your account" : "Welcome back"}</h1>
+      <p className="mb-8 mt-3 leading-relaxed text-slate-600">{register ? "A fresh start for your next big idea." : "Sign in to your ProjectFlow workspace."}</p>
+      {!configured && <p role="alert" className="notice mb-5">Authentication is not configured yet. Set the frontend environment variables to continue.</p>}
+      {confirmationFailed && <p role="alert" className="notice mb-5">This confirmation link could not start a session. It may have expired or been opened in another browser. Try signing in if your email is confirmed.</p>}
+      <form action={action} className="space-y-5" aria-busy={pending}>
+        <fieldset disabled={pending || !configured} className="space-y-5 disabled:opacity-70">
+          <legend className="sr-only">{register ? "Account details" : "Sign in details"}</legend>
+          {register && <div><label htmlFor="fullName">Full name</label><input id="fullName" name="fullName" autoComplete="name" placeholder="Your full name" required minLength={2} maxLength={150} /></div>}
+          <div><label htmlFor="email">Email address</label><input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required maxLength={254} /></div>
+          <div><label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete={register ? "new-password" : "current-password"} required minLength={register ? 8 : 1} maxLength={128} aria-describedby={register ? "password-help" : undefined} />{register && <p id="password-help" className="mt-2 text-xs text-slate-500">Use at least 8 characters. Your account may require a stronger password.</p>}</div>
+          {register && <div><label htmlFor="confirmation">Confirm password</label><input id="confirmation" name="confirmation" type="password" autoComplete="new-password" required minLength={8} maxLength={128} /></div>}
+          <button className="primary-button w-full" type="submit">{pending ? (register ? "Creating account…" : "Signing in…") : (register ? "Create account" : "Sign in")}<span aria-hidden="true">→</span></button>
+        </fieldset>
+        <div aria-live="polite" aria-atomic="true">
+          {state.error && <p role="alert" className="notice">{state.error}</p>}
+          {state.message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-relaxed text-emerald-900">{state.message}</p>}
+        </div>
+      </form>
+      {register && <p className="mt-5 text-sm leading-relaxed text-slate-500">If email confirmation is enabled, check your inbox before signing in. If it is disabled, you will go straight to your dashboard.</p>}
+      <p className="mt-8 text-center text-sm text-slate-600">{register ? "Already have an account?" : "New to ProjectFlow?"} <Link className="text-link" href={register ? "/login" : "/register"}>{register ? "Sign in" : "Create an account"}</Link></p>
+    </>
+  );
+}

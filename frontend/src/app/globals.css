@@ -1,26 +1,25 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: "Courier New", monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+body { margin: 0; background: #f8fafc; color: #0f172a; font-family: Arial, Helvetica, sans-serif; }
+button, a, input { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .65; }
+a:focus-visible, button:focus-visible { outline: 3px solid #6366f1; outline-offset: 4px; }
+label { display: block; margin-bottom: .5rem; font-size: .875rem; font-weight: 600; color: #334155; }
+input { width: 100%; border: 1px solid #cbd5e1; border-radius: .625rem; padding: .8rem 1rem; background: white; font-size: 1rem; color: #0f172a; }
+input::placeholder { color: #64748b; }
+input:focus { outline: 2px solid #6366f1; outline-offset: 2px; border-color: #6366f1; }
+.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 1rem; min-height: 3rem; padding: .75rem 1.25rem; border-radius: .625rem; background: #4f46e5; color: white; font-size: .875rem; font-weight: 600; transition: background .15s; }
+.primary-button:hover:not(:disabled) { background: #4338ca; }
+.secondary-button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; border: 1px solid #cbd5e1; border-radius: .625rem; padding: .6rem 1rem; background: white; font-size: .875rem; font-weight: 600; }
+.secondary-button:hover:not(:disabled) { background: #f1f5f9; }
+.eyebrow { color: #4f46e5; font-size: .7rem; font-weight: 700; letter-spacing: .16em; }
+.notice { border: 1px solid #fecaca; border-radius: .75rem; background: #fef2f2; padding: 1rem; color: #991b1b; font-size: .875rem; line-height: 1.6; }
+.text-link { color: #4338ca; font-weight: 600; text-underline-offset: 3px; }
+.text-link:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
