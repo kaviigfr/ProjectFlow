@@ -55,6 +55,14 @@ class BackendApplicationTests {
     }
     @AfterAll
     static void stopJwks() { JWKS.stop(0); }
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.user.UserService users;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.organization.OrganizationService organizations;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.user.UserRepository userRepository;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.organization.OrganizationRepository organizationRepository;
     @Autowired MockMvc mvc;
 
     private String token(RSAKey key, String issuer, String audience, String subject,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifiedSession } from "@/lib/auth";
+import { provisionProfile } from "@/lib/profile-provisioning";
 
 const headers = { "Cache-Control": "private, no-store" };
 
@@ -26,4 +27,14 @@ export async function GET() {
   } catch {
     return NextResponse.json({ error: "Could not reach the API. Please try again shortly." }, { status: 502, headers });
   }
+}
+
+// Explicit POST only: loading the dashboard or calling GET never provisions a profile.
+export async function POST(request: Request) {
+  return provisionProfile(request, {
+    verifiedSession,
+    fetch,
+    siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+    apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080",
+  });
 }

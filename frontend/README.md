@@ -106,3 +106,56 @@ Run the error-mapping and diagnostic-redaction checks on Node.js 22.18+ with:
 ```sh
 node --test tests/auth-errors.test.mjs
 ```
+
+## Phase 5A profile API test (explicit POST only)
+
+The authenticated Next.js server route `POST /api/users/me` forwards to Spring
+Boot `POST /api/v1/users/me`. It reuses `verifiedSession()` (`getUser()` followed
+by `getSession()`), keeping the access token on the server. Spring Boot still
+validates the JWT normally. No dashboard load, GET request, or build creates a
+profile. No organizations are created by this route.
+
+The exact JSON body has **only** this field:
+
+```json
+{ "fullName": "Your Full Name" }
+```
+
+The name must be nonblank and at most 150 characters before trimming. The backend
+trims it. IDs, creator fields, roles, and membership fields must not be supplied.
+The backend returns HTTP 200 with the application profile; repeat requests preserve
+an existing profile's name and timestamps.
+
+**Wait for explicit approval before running the following live request.** After
+approval, open the browser tab signed in to `http://localhost:3000`, and run this
+in its developer console after replacing the sample full name:
+
+```js
+const response = await fetch("/api/users/me", {
+  method: "POST",
+  credentials: "same-origin",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ fullName: "Your Full Name" }),
+});
+console.log({ status: response.status, body: await response.json() });
+```
+
+This prints only the status and sanitized profile/error JSON. Do not copy cookies,
+tokens, passwords, or request headers. The browser supplies its existing HttpOnly
+session cookies; the route requires an Origin matching `NEXT_PUBLIC_SITE_URL`
+(default `http://localhost:3000`) and rejects cross-site requests. Calling it from
+a shell without the browser session cannot test your authenticated account.
+
+The route returns sanitized 400/401/409 errors for invalid input, failed
+verification, or database conflicts, and 502 for other upstream/network failures.
+A timeout can occur after the insert succeeds; no automatic retry occurs, and an
+explicit retry is safe because provisioning does not overwrite a profile.
+
+Offline handler tests use fake sessions and an in-memory fetch stub, with no
+requests to Supabase, Spring Boot, or a database:
+
+```sh
+node --test tests/*.test.mjs
+npm run lint
+npx tsc --noEmit
+```
