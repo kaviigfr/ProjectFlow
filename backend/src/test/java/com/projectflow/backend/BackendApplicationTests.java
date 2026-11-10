@@ -63,6 +63,10 @@ class BackendApplicationTests {
     com.projectflow.backend.user.UserRepository userRepository;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.organization.OrganizationRepository organizationRepository;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.project.ProjectService projects;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.project.ProjectRepository projectRepository;
     @Autowired MockMvc mvc;
 
     private String token(RSAKey key, String issuer, String audience, String subject,

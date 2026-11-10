@@ -65,7 +65,7 @@ service transactions include both organization and membership inserts. The exist
 
 Run `./mvnw test` from `backend`. Docker is required for the default integration
 test setup, which starts an isolated PostgreSQL 17 Testcontainer. Tests run the
-unchanged Flyway migration and emulate only the referenced `auth.users` primary
+Flyway migrations and emulate only the referenced `auth.users` primary
 key; no Supabase credentials are needed. The database tests exercise the real
 controllers, services, repositories, validation, and security filter chain using
 Spring Security JWT test principals. Existing authentication tests independently
@@ -86,3 +86,100 @@ creator ownership, OWNER membership, duplicate slugs, membership isolation and
 shared membership, unauthenticated requests, invalid input, rejected privileged
 fields, safe foreign-key errors, concurrent provisioning/slug conflicts, and rollback when
 membership insertion fails.
+
+## Phase 6A: organization-scoped projects
+
+Flyway `V2__create_projects.sql` adds `projectflow.projects` without changing V1.
+The table uses database-generated UUIDs, an organization foreign key with cascade
+delete, an application-user creator foreign key, a nonblank name constraint, a
+status check, and creation/update timestamps. Indexes support organization-scoped
+chronological reads and creator foreign-key lookups.
+
+All routes below require a verified bearer JWT. The URL supplies the organization
+scope; the verified JWT subject supplies user identity. Request bodies accept only
+the documented fields. No creator IDs, organization IDs, project IDs, roles,
+membership IDs, or timestamps are accepted in JSON.
+
+| Endpoint | Access | Result |
+| --- | --- | --- |
+| `POST /api/v1/organizations/{organizationId}/projects` | OWNER / ADMIN | 201 project and Location header |
+| `GET /api/v1/organizations/{organizationId}/projects` | Any organization member | 200 array, sorted by createdAt then id; empty array when none exist |
+| `GET /api/v1/organizations/{organizationId}/projects/{projectId}` | Any organization member | 200 project |
+| `PATCH /api/v1/organizations/{organizationId}/projects/{projectId}` | OWNER / ADMIN | 200 updated project |
+
+Create body:
+
+```json
+{
+  "name": "Website refresh",
+  "description": "Refresh the public website.",
+  "status": "PLANNED"
+}
+```
+
+`name` is required, nonblank, at most 150 characters before trimming, and stored
+trimmed. `description` is optional, nullable, at most 5,000 characters, and stored
+as supplied (including an empty string). `status` is optional on create and defaults
+to `PLANNED` when omitted. If supplied, it must be a non-null, case-sensitive string:
+`PLANNED`, `ACTIVE`, `ON_HOLD`, `COMPLETED`, or `CANCELLED`.
+
+PATCH accepts one or more of `name`, `description`, and `status`:
+
+```json
+{ "status": "ACTIVE", "description": null }
+```
+
+Omitted fields are preserved. Explicit `description: null` clears it. Explicit null
+for `name` or `status`, an empty update object, unknown fields, invalid field types,
+invalid enum values, and malformed UUIDs return 400 `INVALID_INPUT`. Valid updates
+set `updatedAt` on the server while preserving id, organizationId, createdBy, and
+createdAt. No status transition restrictions are applied in this phase. Project
+names need not be unique.
+
+Responses contain `id`, `organizationId`, `name`, `description`, `status`,
+`createdBy`, `createdAt`, and `updatedAt`.
+
+Authorization is checked from current database memberships on every request:
+
+- Non-members and unknown organizations return 404 `ORGANIZATION_NOT_FOUND`.
+- An unknown project or a project belonging to another organization returns 404
+  `PROJECT_NOT_FOUND` within an organization the caller belongs to.
+- MEMBER writes to a visible organization/project return 403
+  `PROJECT_WRITE_FORBIDDEN`. PATCH checks scoped project existence before the role
+  restriction, so missing and cross-organization projects consistently return 404.
+- Missing/invalid bearer tokens retain the existing Spring Security 401 response.
+- Database integrity violations retain the safe 409 `DATA_CONFLICT` response,
+  without SQL, constraint names, or database messages.
+
+Mutations run in service transactions and hold a shared lock on the caller's
+membership until commit, preventing revocation/role-change races during a write.
+PATCH applies only supplied fields in a single organization-scoped SQL statement;
+concurrent edits to different fields do not restore stale omitted values. Edits to
+the same field use the last successful write; optimistic versioning is not included.
+Reads use read-only transactions. All SQL values are parameterized.
+
+Run `./mvnw test` for all backend tests using isolated PostgreSQL 17 Testcontainers.
+Both V1 and V2 run in those databases. The test-only `auth.users` fixture emulates
+the referenced Supabase key; no live Supabase database or credentials are used.
+`ProjectIntegrationTests` covers roles, identity assignment, isolation (including a
+user with memberships in both organizations), defaults and all statuses, partial
+updates and description clearing, rejected ownership fields, invalid input,
+malformed IDs, revocation, concurrent partial updates, authorization locks, database
+constraints, cascades, and safe failed writes.
+The existing signed-token ES256/RS256 tests remain in the suite. Project integration
+tests use Spring Security JWT test principals through the real security filter chain.
+
+This phase adds no frontend, delete endpoint, pagination, search, task management,
+team invitations, or live-data creation. Running Flyway on a deployed backend will
+apply V2; no live migration is executed as part of the isolated test suite.
+
+
+## Phase 6B frontend compatibility
+
+`GET /api/v1/organizations` additionally returns `membershipRole` (`OWNER`, `ADMIN`,
+or `MEMBER`) on each organization, for the current authenticated caller only.
+It comes from the same membership row that scopes the organization list; it is
+never derived from `createdBy` or accepted from a request body. This additive
+response field lets the Projects UI display accurate write controls. Project
+endpoints continue to enforce current membership and roles independently on every
+request. No migration or new endpoint is needed for this response addition.

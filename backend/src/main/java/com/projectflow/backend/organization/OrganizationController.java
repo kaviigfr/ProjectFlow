@@ -20,7 +20,7 @@ public class OrganizationController {
         return ResponseEntity.created(URI.create("/api/v1/organizations/" + organization.id())).body(organization);
     }
     @GetMapping
-    public List<Organization> list(@AuthenticationPrincipal Jwt jwt) {
+    public List<OrganizationSummary> list(@AuthenticationPrincipal Jwt jwt) {
         return organizations.list(UUID.fromString(jwt.getSubject()));
     }
     @GetMapping("/{organizationId}")

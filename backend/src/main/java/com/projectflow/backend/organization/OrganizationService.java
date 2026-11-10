@@ -23,7 +23,7 @@ public class OrganizationService {
         return organization;
     }
     @Transactional(readOnly = true)
-    public List<Organization> list(UUID user) { return organizations.list(user); }
+    public List<OrganizationSummary> list(UUID user) { return organizations.list(user); }
     @Transactional(readOnly = true)
     public Organization get(UUID id, UUID user) {
         return organizations.findForMember(id, user).orElseThrow(() ->

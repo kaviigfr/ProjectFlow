@@ -8,6 +8,7 @@ import { DashboardIcon as Icon } from "./dashboard-icon";
 import { LogoutButton } from "./logout-button";
 import { CreateProfileButton } from "./create-profile-button";
 import { CreateOrganizationButton } from "./create-organization-button";
+import { ProjectsPanel } from "./projects-panel";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: "overview" },
@@ -17,7 +18,6 @@ const navigation = [
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 const descriptions: Record<string, string> = {
-  projects: "A home for your team's next big idea. Project planning and creation are coming in a future phase.",
   tasks: "A little more focus, a little less noise. Your assigned work will live here when task management arrives.",
   team: "Good work happens together. A member directory and team invitations are coming in a future phase.",
 };
@@ -27,6 +27,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [selectedId, setSelectedId] = useState("");
+  const [projectsVersion, setProjectsVersion] = useState(0);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const switcherId = useId();
   const organizations = data.organizations.status === "ready" ? data.organizations.data : [];
@@ -36,7 +37,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
   const name = profile?.fullName || "Your workspace";
   const initials = (profile?.fullName || email).split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase();
   const hasError = data.profile.status === "error" || data.organizations.status === "error";
-  function refresh() { startRefresh(() => router.refresh()); }
+  function refresh() { setProjectsVersion(value => value + 1); startRefresh(() => router.refresh()); }
 
   const workspace = <div className="workspace-switcher">
     <span className="workspace-avatar"><Icon name="workspace" /></span>
@@ -51,7 +52,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
     {navigation.map(item => <Link key={item.id} href={`/dashboard?view=${item.id}`}
       aria-current={current.id === item.id ? "page" : undefined}
       onClick={() => { if (mobileMenu.current) mobileMenu.current.open = false; }}>
-      <Icon name={item.icon} /><span>{item.label}</span>{["projects", "tasks", "team"].includes(item.id) && <span className="nav-dot" title="Coming soon" />}
+      <Icon name={item.icon} /><span>{item.label}</span>{["tasks", "team"].includes(item.id) && <span className="nav-dot" title="Coming soon" />}
     </Link>)}
   </nav>;
   const onboarding = !expired && <>
@@ -99,17 +100,17 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
               </div>
               <div className="welcome-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" /><div className="art-core"><Icon name="spark" size={40} /></div><span className="art-star star-one">✦</span><span className="art-star star-two">✦</span><span className="art-dot" /></div>
             </section>
-            <div className="overview-columns"><section className="dashboard-card projects-card"><div className="card-heading"><div><span className="section-overline">THE BIG PICTURE</span><h2>Projects</h2></div><span className="coming-badge">Coming soon</span></div>
-              <div className="dashboard-empty"><div className="empty-icon"><Icon name="projects" size={28} /></div><h3>Room for your next big idea.</h3><p>Project planning is on its way. Once available, this is where your team’s work will come together.</p><Link href="/dashboard?view=projects" className="quiet-link">About projects <Icon name="arrow" size={15} /></Link></div>
-              <div className="card-footer"><span className="status-dot muted" />Project data is not available yet.</div>
+            <div className="overview-columns"><section className="dashboard-card projects-card"><div className="card-heading"><div><span className="section-overline">THE BIG PICTURE</span><h2>Projects</h2></div><span className="coming-badge">Workspace projects</span></div>
+              <div className="dashboard-empty"><div className="empty-icon"><Icon name="projects" size={28} /></div><h3>A place for ideas to move forward.</h3><p>Browse your workspace projects, follow their status, and keep the important details in one place.</p><Link href="/dashboard?view=projects" className="quiet-link">Open projects <Icon name="arrow" size={15} /></Link></div>
+              <div className="card-footer"><span className="status-dot muted" />Projects are scoped to your selected workspace.</div>
             </section>
             <section className="dashboard-card workspace-card"><div className="card-heading"><div><span className="section-overline">CONNECTED TO YOU</span><h2>Your workspace</h2></div><Icon name="workspace" /></div>
               <div className="workspace-identity"><span className="large-workspace-avatar"><Icon name="workspace" size={25} /></span><h3>{selected?.name || (data.organizations.status === "error" ? "Unable to load workspace" : "A fresh start")}</h3><p>{selected ? selected.slug : "Your organization will appear here after setup."}</p></div>
-              <dl className="workspace-facts"><div><dt>Application profile</dt><dd>{profile ? <><span className="status-dot" />Ready</> : data.profile.status === "missing" ? "Not created" : "Unavailable"}</dd></div><div><dt>Organizations</dt><dd>{data.organizations.status === "ready" ? organizations.length : "Unavailable"}</dd></div>{selected && <div><dt>Membership</dt><dd>Verified</dd></div>}</dl>
+              <dl className="workspace-facts"><div><dt>Application profile</dt><dd>{profile ? <><span className="status-dot" />Ready</> : data.profile.status === "missing" ? "Not created" : "Unavailable"}</dd></div><div><dt>Organizations</dt><dd>{data.organizations.status === "ready" ? organizations.length : "Unavailable"}</dd></div>{selected && <div><dt>Membership</dt><dd>{selected.membershipRole || "Verified"}</dd></div>}</dl>
               <Link href="/dashboard?view=settings" className="quiet-link">Workspace settings <Icon name="arrow" size={15} /></Link>
             </section></div>
             <section className="dashboard-card focus-card"><div className="focus-icon"><Icon name="tasks" size={23} /></div><div><h2>A calmer way to focus.</h2><p>Assigned tasks and personal priorities will have a home here.</p></div><span className="coming-badge">Coming soon</span></section>
-          </> : current.id === "settings" ? <div className="settings-grid">
+          </> : current.id === "projects" ? (selected ? <ProjectsPanel key={`${selected.id}-${projectsVersion}`} organization={selected} /> : <section className="dashboard-card feature-placeholder"><div className="empty-icon"><Icon name="projects" size={32} /></div><h2>{data.organizations.status === "error" ? "Workspace unavailable" : "Choose a home for your projects."}</h2><p>{data.organizations.status === "error" ? "Refresh your workspace to try again." : "Create an organization using the setup form above. Your projects will live inside it."}</p></section>) : current.id === "settings" ? <div className="settings-grid">
             <section className="dashboard-card"><span className="section-overline">PERSONAL</span><h2>Your profile</h2><dl className="settings-facts"><div><dt>Full name</dt><dd>{profile?.fullName || (data.profile.status === "missing" ? "Not created yet" : "Unavailable")}</dd></div><div><dt>Email</dt><dd>{email}</dd></div></dl><p className="muted-copy">Profile editing is coming in a future phase.</p></section>
             {profile && data.organizations.status === "ready" && organizations.length > 0 && <CreateOrganizationButton />}
             <section className="dashboard-card"><span className="section-overline">WORKSPACE</span><h2>Built on membership</h2><p className="muted-copy">Only organizations you belong to appear in your workspace list. Member management and invitations are coming soon.</p></section>

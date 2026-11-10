@@ -1,0 +1,56 @@
+package com.projectflow.backend.project;
+
+import java.time.OffsetDateTime;
+import java.util.*;
+import org.springframework.jdbc.core.*;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ProjectRepository {
+    private final JdbcTemplate jdbc;
+    private static final RowMapper<Project> MAPPER = (rs, row) -> new Project(
+            rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class),
+            rs.getString("name"), rs.getString("description"), ProjectStatus.valueOf(rs.getString("status")),
+            rs.getObject("created_by", UUID.class), rs.getObject("created_at", OffsetDateTime.class),
+            rs.getObject("updated_at", OffsetDateTime.class));
+
+    public ProjectRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    public Optional<String> membershipRole(UUID organization, UUID user, boolean lock) {
+        // Hold write authorization until commit; concurrent role updates/revocations must wait.
+        return jdbc.query("""
+                SELECT role FROM projectflow.organization_memberships
+                WHERE organization_id = ? AND user_id = ?
+                """ + (lock ? " FOR SHARE" : ""), (rs, row) -> rs.getString("role"), organization, user)
+                .stream().findFirst();
+    }
+
+    public Project create(UUID organization, UUID user, String name, String description, ProjectStatus status) {
+        return jdbc.query("""
+                INSERT INTO projectflow.projects (organization_id, name, description, status, created_by)
+                VALUES (?, ?, ?, ?, ?) RETURNING *
+                """, MAPPER, organization, name, description, status.name(), user).getFirst();
+    }
+
+    public List<Project> list(UUID organization) {
+        return jdbc.query("SELECT * FROM projectflow.projects WHERE organization_id = ? ORDER BY created_at, id",
+                MAPPER, organization);
+    }
+
+    public Optional<Project> find(UUID organization, UUID project) {
+        return jdbc.query("SELECT * FROM projectflow.projects WHERE organization_id = ? AND id = ?",
+                MAPPER, organization, project).stream().findFirst();
+    }
+
+    public Optional<Project> update(UUID organization, UUID project, UpdateProjectRequest request) {
+        // A single partial UPDATE preserves omitted fields even under concurrent independent edits.
+        return jdbc.query("""
+                UPDATE projectflow.projects SET name = COALESCE(?, name),
+                    description = CASE WHEN ? THEN ? ELSE description END,
+                    status = COALESCE(?, status), updated_at = clock_timestamp()
+                WHERE organization_id = ? AND id = ? RETURNING *
+                """, MAPPER, request.name() == null ? null : request.name().strip(),
+                request.descriptionProvided(), request.description(),
+                request.status() == null ? null : request.status().name(), organization, project).stream().findFirst();
+    }
+}

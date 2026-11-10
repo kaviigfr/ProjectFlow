@@ -174,8 +174,8 @@ session and JWT never become client props. These reads are uncached and use a
   Settings views (`/dashboard?view=settings`, for example).
 - The workspace selector shows actual API organization names and switches the
   displayed workspace. It does not grant access or change server memberships.
-  Membership roles are not returned by the organization list, so no role is
-  inferred for existing organizations.
+  The Phase 6B organization list includes the current caller’s `membershipRole`;
+  unknown or missing roles disable project editing until permissions are refreshed.
 - Overview displays the real profile, organization count, and selected workspace.
   Projects, tasks, and activity are not fabricated; unimplemented functionality
   is labeled Coming soon.
@@ -201,3 +201,59 @@ browser behavior should be checked locally; no automated test provisions live da
 Phase 5B does not implement project creation, Kanban, task management, a team
 member directory, invitations, or profile editing. It changes no backend API,
 Flyway migration, or dependency.
+
+
+## Phase 6B: Projects
+
+The Projects navigation item is now a real organization-scoped list, backed by the
+Phase 6A API. It shows actual project names/descriptions/statuses, update dates,
+and a detail dialog with creator ID and timestamps. No project or count is seeded.
+
+Preview:
+
+1. Start/restart Spring Boot with the uncommitted Phase 6A code and the additive
+   Phase 6B `membershipRole` organization-list response. Keep the existing DB/Auth
+   configuration. This implementation does not start or migrate the live backend.
+2. Start Next.js with `npm run dev` from `frontend`, or use its existing dev server.
+3. Sign in and open `http://localhost:3000/dashboard?view=projects`.
+4. Choose an organization in the desktop sidebar or mobile workspace selector.
+   An empty workspace shows an empty state; API/expiry failures have safe retry or
+   sign-in guidance. Workspace switches reset dialogs and project data and cancel
+   previous reads. Refresh retries reads only.
+5. OWNER/ADMIN users can click **New Project**, enter a name, optional description,
+   and status (initially Planned), then explicitly click **Create project**. Merely
+   viewing the dashboard or opening a dialog performs no creation request.
+6. Click an existing project row for details. OWNER/ADMIN can click **Edit project**
+   and **Save changes**. Only changed fields are patched; clearing a nonempty
+   description sends `description: null`. An unchanged form cannot submit.
+7. MEMBER users can read list/details, with no New Project or Edit controls.
+   Missing/unknown role data also fails closed. A backend 403 removes write controls
+   and refreshes workspace permissions; the backend remains the authorization source.
+
+The native modal dialog traps focus, supports Escape/Close when not saving,
+restores focus on close, and locks background scrolling. Inputs have labels,
+constraints, safe validation messages, and duplicate-submit guards. Status is shown
+as text as well as color. Dates are displayed in UTC.
+
+New authenticated Next.js routes:
+
+- `GET/POST /api/organizations/{organizationId}/projects`
+- `GET/PATCH /api/organizations/{organizationId}/projects/{projectId}`
+
+They reuse the verified server-side Supabase session, forward its bearer JWT only
+to Spring Boot, disable caching/redirects, and use a 10-second upstream timeout.
+Mutations require same-origin JSON requests. IDs are validated in the URL; body
+fields are allowlisted (`name`, `description`, `status`). Response projects must
+match the requested organization/project IDs; unknown response fields and upstream
+headers/errors are not relayed. A timed-out write is never automatically retried.
+Tests use in-memory fetch/session fakes and isolated PostgreSQL containers only.
+
+Validation from `frontend`: `node --test tests/*.test.mjs`, `npm run lint`,
+`npm run build`, then `npx tsc --noEmit` (run TypeScript after build so generated
+Next.js type files are stable). The TypeScript configuration permits `.ts` imports
+for shared model/proxy helpers exercised by Node’s built-in test runner.
+
+Signed-in browser layout/focus and live role scenarios still require manual QA.
+No live creation requests are executed during checks; previewing empty workspaces
+needs no project writes. Team, tasks, Kanban, deletion, search, and pagination remain
+outside this phase.

@@ -7,7 +7,7 @@ const organizationId = "22222222-2222-4222-8222-222222222222";
 const secret = "FAKE_SECRET_NEVER_RETURN";
 const session = { user: { id }, accessToken: secret };
 const profile = { id, fullName: "Actual Profile" };
-const organization = { id: organizationId, name: "Actual API Organization", slug: "actual-api-organization" };
+const organization = { id: organizationId, name: "Actual API Organization", slug: "actual-api-organization", membershipRole: "MEMBER" };
 function responses(profileResponse, organizationResponse) {
   return async url => url.endsWith("/profile") ? profileResponse() : organizationResponse();
 }
@@ -81,4 +81,13 @@ test("multiple memberships retain their real API names and identifiers for the s
   const second = { ...organization, id: "33333333-3333-4333-8333-333333333333", name: "Second Workspace", slug: "second-workspace" };
   const result = await loadDashboard(session, "http://api", responses(() => Response.json(profile), () => Response.json([organization, second])));
   assert.deepEqual(result.organizations, { status: "ready", data: [organization, second] });
+});
+
+test("membership role is read from the API, with unknown/missing roles failing closed", async () => {
+  for (const role of ["OWNER", "ADMIN", "MEMBER", "SUPERUSER", undefined]) {
+    const result = await loadDashboard(session, "http://api", responses(
+      () => Response.json(profile), () => Response.json([{ ...organization, membershipRole: role }]),
+    ));
+    assert.equal(result.organizations.data[0].membershipRole, ["OWNER", "ADMIN", "MEMBER"].includes(role) ? role : null);
+  }
 });

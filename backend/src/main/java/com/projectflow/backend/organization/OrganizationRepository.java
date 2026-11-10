@@ -22,12 +22,12 @@ public class OrganizationRepository {
         jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'OWNER')",
                 organization, user);
     }
-    public List<Organization> list(UUID user) {
+    public List<OrganizationSummary> list(UUID user) {
         return jdbc.query("""
-                SELECT o.* FROM projectflow.organizations o
+                SELECT o.*, m.role AS membership_role FROM projectflow.organizations o
                 JOIN projectflow.organization_memberships m ON m.organization_id = o.id
                 WHERE m.user_id = ? ORDER BY o.created_at, o.id
-                """, MAPPER, user);
+                """, (rs, row) -> OrganizationSummary.from(MAPPER.mapRow(rs, row), rs.getString("membership_role")), user);
     }
     public Optional<Organization> findForMember(UUID organization, UUID user) {
         return jdbc.query("""

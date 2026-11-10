@@ -98,6 +98,15 @@ class ProfileOrganizationTests {
         mvc.perform(get("/api/v1/organizations/" + organization).with(as(bob))).andExpect(status().isOk());
         mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$.length()").value(2));
     }
+    @Test void organizationListReportsOnlyTheCallersCurrentMembershipRole() throws Exception {
+        provision(alice); provision(bob);
+        UUID organization = create(alice, "role-test");
+        mvc.perform(get("/api/v1/organizations").with(as(alice))).andExpect(jsonPath("$[0].membershipRole").value("OWNER"));
+        jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'MEMBER')", organization, bob);
+        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$[0].membershipRole").value("MEMBER"));
+        jdbc.update("UPDATE projectflow.organization_memberships SET role = 'ADMIN' WHERE organization_id = ? AND user_id = ?", organization, bob);
+        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$[0].membershipRole").value("ADMIN"));
+    }
     @Test void duplicateSlugIsSafeAndDoesNotCreateExtraMembership() throws Exception {
         provision(alice); provision(bob); create(alice, "shared-slug");
         mvc.perform(post("/api/v1/organizations").with(as(bob)).contentType("application/json")
