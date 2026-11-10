@@ -86,7 +86,7 @@ requires your environment and cannot be verified by lint/build alone.
 ## Login diagnostics
 
 The login form invokes a Next.js Server Action, which calls Supabase Auth directly.
-Spring Boot is contacted only for the authenticated dashboard identity check.
+Spring Boot is contacted after login for authenticated profile and organization reads, and for explicit onboarding submissions.
 If an existing account cannot sign in, ensure the frontend Supabase URL and
 publishable key belong to the same project as the account and backend issuer.
 Changing only the URL without its matching key is not sufficient. Restart Next.js
@@ -159,3 +159,45 @@ node --test tests/*.test.mjs
 npm run lint
 npx tsc --noEmit
 ```
+
+
+## Phase 5B authenticated dashboard
+
+Open `http://localhost:3000/dashboard` in your signed-in browser with Next.js and
+Spring Boot running. The dashboard loads `GET /api/v1/users/me/profile` and
+`GET /api/v1/organizations` concurrently on the Next.js server using the verified
+Supabase session. Only allowlisted display fields reach client components; the
+session and JWT never become client props. These reads are uncached and use a
+10-second timeout with redirects disabled.
+
+- The charcoal application shell has Overview, Projects, My Tasks, Team, and
+  Settings views (`/dashboard?view=settings`, for example).
+- The workspace selector shows actual API organization names and switches the
+  displayed workspace. It does not grant access or change server memberships.
+  Membership roles are not returned by the organization list, so no role is
+  inferred for existing organizations.
+- Overview displays the real profile, organization count, and selected workspace.
+  Projects, tasks, and activity are not fabricated; unimplemented functionality
+  is labeled Coming soon.
+- Missing profiles receive a full-name onboarding form. An Auth metadata name is
+  only a suggested field value; the profile is created only on explicit submit.
+- Users with a profile and no organizations receive organization onboarding.
+  Organization creation remains available in Settings after setup. Name/slug
+  values are entered by the user; no organization or personal name is hardcoded.
+- Forms retain server-side JWT forwarding and origin checks from Phase 5A, disable
+  duplicate submissions, show safe HTTP results, and refresh API data on success.
+- Authentication expiry, missing data, and API failures are distinct states.
+  Refresh retries reads; it never creates a profile or organization.
+- On mobile, the navigation menu uses an accessible native disclosure, supports
+  Escape to close, and includes a workspace selector. Skip navigation, visible
+  focus states, and reduced-motion styling are included.
+
+Run `node --test tests/*.test.mjs`, `npm run lint`, `npx tsc --noEmit`, and
+`npm run build` from `frontend`. Dashboard data tests use fake responses only and
+cover successful reads, multiple memberships, onboarding states, rejected JWTs,
+partial failures, malformed payloads, and secret-field filtering. Live signed-in
+browser behavior should be checked locally; no automated test provisions live data.
+
+Phase 5B does not implement project creation, Kanban, task management, a team
+member directory, invitations, or profile editing. It changes no backend API,
+Flyway migration, or dependency.
