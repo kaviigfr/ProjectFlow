@@ -8,6 +8,7 @@ import { DashboardIcon as Icon } from "./dashboard-icon";
 import { LogoutButton } from "./logout-button";
 import { CreateProfileButton } from "./create-profile-button";
 import { CreateOrganizationButton } from "./create-organization-button";
+import { AppearanceSetting } from "./appearance-setting";
 import { ProjectsPanel } from "./projects-panel";
 
 const navigation = [
@@ -110,7 +111,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
               <Link href="/dashboard?view=settings" className="quiet-link">Workspace settings <Icon name="arrow" size={15} /></Link>
             </section></div>
             <section className="dashboard-card focus-card"><div className="focus-icon"><Icon name="tasks" size={23} /></div><div><h2>A calmer way to focus.</h2><p>Assigned tasks and personal priorities will have a home here.</p></div><span className="coming-badge">Coming soon</span></section>
-          </> : current.id === "projects" ? (selected ? <ProjectsPanel key={`${selected.id}-${projectsVersion}`} organization={selected} currentUserId={profile?.id || null} /> : <section className="dashboard-card feature-placeholder"><div className="empty-icon"><Icon name="projects" size={32} /></div><h2>{data.organizations.status === "error" ? "Workspace unavailable" : "Choose a home for your projects."}</h2><p>{data.organizations.status === "error" ? "Refresh your workspace to try again." : "Create an organization using the setup form above. Your projects will live inside it."}</p></section>) : current.id === "settings" ? <div className="settings-grid">
+          </> : current.id === "projects" ? (selected ? <ProjectsPanel key={`${selected.id}-${projectsVersion}`} organization={selected} currentUserId={profile?.id || null} /> : <section className="dashboard-card feature-placeholder"><div className="empty-icon"><Icon name="projects" size={32} /></div><h2>{data.organizations.status === "error" ? "Workspace unavailable" : "Choose a home for your projects."}</h2><p>{data.organizations.status === "error" ? "Refresh your workspace to try again." : "Create an organization using the setup form above. Your projects will live inside it."}</p></section>) : current.id === "settings" ? <div className="settings-grid"><AppearanceSetting />
             <section className="dashboard-card"><span className="section-overline">PERSONAL</span><h2>Your profile</h2><dl className="settings-facts"><div><dt>Full name</dt><dd>{profile?.fullName || (data.profile.status === "missing" ? "Not created yet" : "Unavailable")}</dd></div><div><dt>Email</dt><dd>{email}</dd></div></dl><p className="muted-copy">Profile editing is coming in a future phase.</p></section>
             {profile && data.organizations.status === "ready" && organizations.length > 0 && <CreateOrganizationButton />}
             <section className="dashboard-card"><span className="section-overline">WORKSPACE</span><h2>Built on membership</h2><p className="muted-copy">Only organizations you belong to appear in your workspace list. Member management and invitations are coming soon.</p></section>

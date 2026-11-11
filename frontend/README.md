@@ -327,3 +327,34 @@ permissions and scope independently of the browser fixtures.
 MVP limits: no realtime synchronization, manual card ordering, task deletion,
 pagination, global My Tasks view, notifications, invitations, or billing. Dark,
 Light, and System theme support is a future requirement, not implemented here.
+
+## Phase 8: appearance
+
+Open **Settings → Appearance** and choose **Dark**, **Light**, or **System** using
+native radio controls (Tab to focus, arrow keys to change). Dark is the default.
+The preference is browser-local (`projectflow.appearance` in localStorage), survives
+refresh/navigation, and synchronizes across tabs. System follows live
+`prefers-color-scheme` changes. If storage is blocked, switching works for the
+current visit. No account data, backend, or API changes are involved.
+
+A synchronous, fixed script in the root document head applies the saved theme
+before body paint. Only the root `data-theme` attribute uses
+`suppressHydrationWarning`; controls render the same server snapshot and hydrate
+through `useSyncExternalStore`. The root listener remains mounted on auth screens,
+loading screens, and client navigation. Semantic palette tokens cover the existing
+CSS; per-rule dark fallbacks retain its original colors, with a slightly deeper
+primary button fill for readable white labels. Light uses neutral lavender-gray
+surfaces, deeper text/accent colors, and distinct success/warning/danger colors.
+
+Preview with `npm run dev`, then open `/dashboard?view=settings`. For each option,
+check Overview, Projects, a task board and its native dialogs, organization
+selection, and `/login` or `/register`. Reload and revisit to confirm persistence.
+With System selected, change your OS appearance or emulate `prefers-color-scheme`
+in browser DevTools; it should update immediately. Explicit Dark/Light should stay
+fixed. Check at mobile widths and with reduced motion enabled. Tests use isolated
+browser profiles and stubbed data; they never write real tasks.
+
+Validation: `node --test tests/*.test.mjs`, `npm run lint`, `npm run build`, and
+`npx tsc --noEmit`. Appearance tests cover pre-paint preference resolution, invalid
+or blocked storage, persistence, explicit overrides, live OS changes, tab sync,
+keyboard controls, dialog styling, and representative small-text contrast.
