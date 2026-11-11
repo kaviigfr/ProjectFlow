@@ -49,7 +49,7 @@ function ProjectDetail({ organizationId, projectId, canEdit, onSaved, onClose, o
 }
 
 /** Parent keys this component by organization so lists, dialogs and in-flight results never cross workspaces. */
-export function ProjectsPanel({ organization, currentUserId = null }: { organization: Organization; currentUserId?: string | null }) {
+export function ProjectsPanel({ organization, currentUserId = null, initialProjectId, initialTaskId }: { organization: Organization; currentUserId?: string | null; initialProjectId?: string; initialTaskId?: string }) {
   const router = useRouter();
   const [state, setState] = useState<Load<Project[]>>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -57,6 +57,7 @@ export function ProjectsPanel({ organization, currentUserId = null }: { organiza
   const [pending, setPending] = useState(false);
   const [denied, setDenied] = useState(false);
   const [notice, setNotice] = useState("");
+  const [dismissedLink, setDismissedLink] = useState(false);
   const [boardProject, setBoardProject] = useState<Project | null>(null);
   const canEdit = canManageProjects(organization.membershipRole) && !denied;
   useEffect(() => {
@@ -85,7 +86,8 @@ export function ProjectsPanel({ organization, currentUserId = null }: { organiza
     {dialog === "new" && canEdit && <ProjectModal title="New project" pending={pending} onClose={() => setDialog(null)}><ProjectForm organizationId={organization.id} onPending={setPending} onCancel={() => setDialog(null)} onSaved={saved} onForbidden={forbidden} /></ProjectModal>}
     {dialog && dialog !== "new" && <ProjectDetail key={dialog} organizationId={organization.id} projectId={dialog} canEdit={canEdit} onClose={() => setDialog(null)} onSaved={saved} onForbidden={forbidden} />}
   </>;
-  if (boardProject) return <><TaskBoard key={`${organization.id}-${boardProject.id}`} organization={organization} project={boardProject} currentUserId={currentUserId} onBack={() => setBoardProject(null)} onProjectDetails={() => setDialog(boardProject.id)} />{dialogs}</>;
+  const activeBoard = boardProject || (!dismissedLink && state.kind === "ready" ? state.data.find(project => project.id === initialProjectId) : null);
+  if (activeBoard) return <><TaskBoard key={`${organization.id}-${activeBoard.id}`} organization={organization} project={activeBoard} currentUserId={currentUserId} onBack={() => { setBoardProject(null); setDismissedLink(true); }} onProjectDetails={() => setDialog(activeBoard.id)} initialTaskId={activeBoard.id === initialProjectId && !dismissedLink ? initialTaskId : undefined} />{dialogs}</>;
   return <section className="projects-view" aria-label={`Projects in ${organization.name}`}>
     <div className="projects-toolbar"><div><span className="section-overline">{organization.name}</span><h2>Ideas into momentum.</h2><p>Your workspace projects, all in one place.</p></div>
       {canEdit && state.kind === "ready" && <button className="dashboard-button" onClick={() => setDialog("new")}><span aria-hidden="true">＋</span> New Project</button>}
@@ -98,6 +100,7 @@ export function ProjectsPanel({ organization, currentUserId = null }: { organiza
       <div className="project-list-heading"><span>{state.data.length} {state.data.length === 1 ? "project" : "projects"}</span><span>Updated · UTC</span></div>
       {state.data.map(project => <button className="project-row" key={project.id} onClick={() => setBoardProject(project)} aria-label={`Open ${project.name} task board`}><span className="project-row-icon"><Icon name="projects" size={20} /></span><span className="project-row-main"><strong>{project.name}</strong><span>{project.description || "No description added"}</span></span><Status project={project} /><time dateTime={project.updatedAt}>{date(project.updatedAt)}</time><span className="project-row-arrow"><Icon name="arrow" size={16} /></span></button>)}
     </div>)}
+    {initialProjectId && !dismissedLink && state.kind === "ready" && !state.data.some(project => project.id === initialProjectId) && <p role="status" className="projects-access-note">The linked project is unavailable or your access has changed.</p>}
     {dialogs}
   </section>;
 }

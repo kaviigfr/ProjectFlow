@@ -436,3 +436,84 @@ server-only acceptance token forwarding, fixed redirects, error states, Team
 permissions and confirmations, acceptance/profile setup, theme inheritance, mobile
 layout, and organization resets. Browser fixtures stub every write and never call
 live Supabase or backend services.
+
+## Phase 10: discussion, activity, and notifications
+
+Existing task details now include a discussion composer, paginated comments, and an
+activity timeline beneath the task fields. All current organization members can
+comment, even when task fields are read-only. Only the comment's author sees edit
+and delete controls; backend authorization independently enforces this for every
+write, including against OWNER/ADMIN. Delete requires an inline confirmation and
+leaves a tombstone. Comment version conflicts require refresh rather than silently
+overwriting another edit. Text is limited to 5,000 characters and rendered as plain
+text; HTML is not executed.
+
+Use **Mention a member** to insert `@[user-uuid]`. The selector includes a short ID
+to distinguish duplicate names, and displayed comments resolve valid mention tokens
+to the available member names. The server validates exact current workspace IDs
+(up to 20 unique recipients); bare display names do not notify. A deleted member
+falls back to a neutral mention label rather than invented identity data.
+
+The top-bar bell shows the current workspace's unread count. Its native-dialog
+panel has unread states, explicit **Mark as read**, pagination, refresh, and **Open
+task** links. Links select the authorized organization/project and open the related
+task details; backend reads still validate all three scopes. Switching workspaces
+remounts the bell/discussion and ignores stale results. Counts refresh when opening
+the panel, after marking read, on explicit refresh, or on window focus. There is no
+realtime push or automatic read-on-navigation. The user can refresh a discussion
+after task updates from another session. Dark/Light/System, reduced motion, mobile
+layout, dialog focus restoration, and keyboard controls remain supported.
+
+New Next.js server-side proxy routes under `/api/organizations/{org}`:
+
+- `GET /projects/{project}/tasks/{task}/activity`
+- `GET/POST /projects/{project}/tasks/{task}/comments`
+- `PATCH/DELETE /projects/{project}/tasks/{task}/comments/{comment}`
+- `GET /notifications` and `GET /notifications/unread-count`
+- `PATCH /notifications/{notification}/read`
+
+List responses are `{ items, nextCursor }`, with `limit=20` by default (1–50), fixed
+newest-first ordering, and optional `before` cursor. DELETE requires the comment's
+`version` query parameter. Create accepts only `body` and a UUID `requestId`; edit
+accepts only `body` and `version`. A create key is retained when a network error is
+ambiguous, so explicit retries do not duplicate the source or its notifications.
+Successful writes reload authoritative discussion/history. Changing the draft
+starts a new request key. There are no automatic write retries or optimistic card
+updates. The bell updates read state only after server success.
+
+Proxies verify the Supabase SSR session, keep JWTs server-side, validate all path
+UUIDs, bound/allowlist pagination, require same-origin mutations, allowlist payloads,
+disable caching and redirects, and apply upstream timeouts. Unknown fields, client
+actor/tenant IDs, wrong-scope responses, unsafe cursors, and malformed response
+shapes fail closed. UI errors do not expose upstream diagnostics, bodies, emails,
+or tokens. No new credentials or Supabase configuration are needed for Phase 10.
+
+Manual verification (explicit development DB with V5 applied by backend startup):
+
+1. As a manager, create a task assigned to an existing second member. Sign in as
+   that member in another browser profile; open the bell and verify the assignment,
+   unread count, explicit read action, and link to the exact task.
+2. Change status, priority, assignee, title, description, and due date. Reopen task
+   details and check actor, ordering, safe old/new status values, and edit entries.
+   Saving unchanged fields must not add duplicate events. Older tasks show history
+   only for actions recorded after V5.
+3. As any member, post a plain-text comment and use the member picker to mention
+   another member. The recipient gets one notification, the actor does not. Editing
+   and re-adding the same mention does not create duplicates for that comment.
+4. Edit your own comment. Cancel deletion, then confirm deletion; verify a tombstone,
+   cleared text, activity entry, and removal of its mention notifications. Another
+   member, including OWNER, must not have edit/delete authority over your comment.
+5. Test a stale version from a second session, session expiry, failed requests,
+   unknown/other-workspace IDs, and workspace changes during loading. Failures must
+   not manufacture success or populate another workspace with old data.
+6. Use enough records to exercise **Load older comments/activity/notifications**.
+   Check keyboard-only navigation, focus after notification close, mobile widths,
+   and all three appearance settings. Removing a member should clear their assigned
+   tasks and record unassignment while retaining discussion/history.
+
+Run `node --test tests/*.test.mjs`, `npm run lint`, `npm run build`, then
+`npx tsc --noEmit`. Browser tests use isolated profiles and stubbed services. New
+coverage includes text/mention rendering, retry keys, edit/delete confirmations,
+authorization errors, loading/empty states, older pages, organization resets,
+notification read/count/navigation, and theme inheritance. They never write live
+comments, tasks, or notifications.

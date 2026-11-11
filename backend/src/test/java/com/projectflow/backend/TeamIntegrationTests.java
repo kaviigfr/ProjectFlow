@@ -210,12 +210,13 @@ class TeamIntegrationTests {
         for (String body : new String[]{"{}", "{\"token\":\"bad\"}", "{\"token\":\""+"x".repeat(43)+"\",\"role\":\"OWNER\"}", "{\"token\":\""+"x".repeat(43)+"\",\"userId\":\""+invited+"\"}"})
             mvc.perform(post("/api/v1/invitations/accept").with(as(invited)).contentType("application/json").content(body)).andExpect(status().isBadRequest());
     }
+    @Autowired com.projectflow.backend.collaboration.CollaborationService collaboration;
     @Autowired com.projectflow.backend.user.UserService users;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Test void failedDeliveryRollsBackAndMissingProfilesDoNotConsumeInvitations() throws Exception {
         var failing = new com.projectflow.backend.team.TeamService(jdbc, users, (email, token) -> {
             throw new com.projectflow.backend.api.ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INVITATION_DELIVERY_UNAVAILABLE", "Unavailable");
-        });
+        }, collaboration);
         var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
         assertThrows(com.projectflow.backend.api.ApiException.class, () -> tx.executeWithoutResult(status -> failing.invite(org, owner, "invitee@example.test", "MEMBER")));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM projectflow.organization_invitations", Integer.class));

@@ -29,7 +29,10 @@ public class TeamService {
             rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getString("email"), rs.getString("role"),
             rs.getObject("created_at", OffsetDateTime.class), rs.getObject("expires_at", OffsetDateTime.class),
             rs.getObject("accepted_at", OffsetDateTime.class), rs.getObject("revoked_at", OffsetDateTime.class)), rs.getObject("created_by", UUID.class));
-    public TeamService(JdbcTemplate jdbc, UserService users, InvitationDelivery delivery) { this.jdbc = jdbc; this.users = users; this.delivery = delivery; }
+    private final com.projectflow.backend.collaboration.CollaborationService collaboration;
+    public TeamService(JdbcTemplate jdbc, UserService users, InvitationDelivery delivery, com.projectflow.backend.collaboration.CollaborationService collaboration) {
+        this.jdbc = jdbc; this.users = users; this.delivery = delivery; this.collaboration = collaboration;
+    }
     private ApiException error(HttpStatus status, String code) { return new ApiException(status, code, "Team request could not be completed."); }
     private String role(UUID org, UUID user) {
         return jdbc.query("SELECT role FROM projectflow.organization_memberships WHERE organization_id = ? AND user_id = ?",
@@ -112,6 +115,7 @@ public class TeamService {
         if (targetRole == null) throw error(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND");
         if (!actorRole.equals("OWNER") && !targetRole.equals("MEMBER")) throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
         protectOwner(org, targetRole, null);
+        collaboration.memberRemoved(org, target, actor);
         jdbc.update("DELETE FROM projectflow.organization_memberships WHERE organization_id = ? AND user_id = ?", org, target);
     }
     @Transactional

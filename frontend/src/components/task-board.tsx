@@ -1,21 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { canManageProjects, type Project } from "@/lib/projects";
+import { canManageProjects, isUuid, type Project } from "@/lib/projects";
 import type { Organization } from "@/lib/dashboard-data";
 import { canMoveTask, parseTask, parseMembers, TASK_STATUSES, TASK_STATUS_LABELS, taskError, type Task, type Member, type TaskStatus } from "@/lib/tasks";
 import { TaskDialog } from "./task-dialog";
 
 type Loaded = { kind: "loading" } | { kind: "error"; status: number } | { kind: "ready"; tasks: Task[] };
-export function TaskBoard({ organization, project, currentUserId, onBack, onProjectDetails }: {
-  organization: Organization; project: Project; currentUserId: string | null; onBack: () => void; onProjectDetails: () => void;
+export function TaskBoard({ organization, project, currentUserId, onBack, onProjectDetails, initialTaskId }: {
+  organization: Organization; project: Project; currentUserId: string | null; onBack: () => void; onProjectDetails: () => void; initialTaskId?: string;
 }) {
   const router = useRouter();
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [members, setMembers] = useState<Member[] | null>(null);
   const [memberError, setMemberError] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [dialog, setDialog] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<string | null>(initialTaskId && isUuid(initialTaskId) ? initialTaskId : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notice, setNotice] = useState("");

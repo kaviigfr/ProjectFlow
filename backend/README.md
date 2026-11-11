@@ -357,3 +357,101 @@ V4, hashing, permissions/tenant isolation, verified email (not JWT metadata),
 expiry/revocation/single-use, duplicate membership, acceptance concurrency,
 concurrent owner demotions, lost inviter authority, delivery rollback, and task
 unassignment. They do not migrate or mutate your configured live database.
+
+## Phase 10: task activity, comments, and in-app notifications
+
+V5 (`V5__task_collaboration.sql`) is additive and leaves V1–V4 unchanged. It adds:
+
+- `task_comments`: scoped task FK, nullable author FK, plain-text body (1–5,000
+  characters), optimistic integer version, creation/update/deletion timestamps,
+  client request UUID and immutable UTF-8 SHA-256 request hash for idempotency.
+- `task_activity`: scoped task/comment FKs, nullable actor FK, server-selected
+  event type/field, safe before/after enum or assignee UUID values, and timestamp.
+  Titles, descriptions, and comment bodies are **not** copied into activity.
+- `comment_mentions`: exact member IDs with same-organization membership FKs.
+- `notifications`: current member recipient FK, source activity FK, optional
+  comment FK, kind, creation/read timestamps. No copied body, email, or title.
+
+Composite FKs enforce tenant scope. Indexes support descending `(created_at, id)`
+keyset pagination and unread counts. Unique source/recipient constraints prevent
+repeated delivery; mention notifications are unique per comment/recipient across
+edits, even after a mention is removed and re-added. Removing mention text does not
+recall an already delivered notification. Deleting the comment does remove its
+mention notifications. A genuinely new assignment after reassignment is a new
+source event and may notify that recipient again.
+
+TaskService records TASK_CREATED, STATUS_CHANGED, PRIORITY_CHANGED,
+ASSIGNEE_CHANGED, and TASK_EDITED (title/description/dueDate). Unchanged fields do
+not emit events. Phase 9 member removal also records FK-driven task unassignment.
+Comment creation/edit/deletion emit their own events. All source writes, activity,
+mentions, and notifications share the same transaction; failures roll back the
+entire action. The recorder requires an existing transaction. Actor/scope always
+come from verified JWT and authorized objects; no public event-write API exists.
+Assignment recipients and mentions must be current same-organization members, and
+the actor is never notified about their own action. No background delivery queue,
+email, WebSocket, realtime subscription, or task-change backfill is added.
+
+Task scope: `/api/v1/organizations/{org}/projects/{project}/tasks/{task}`.
+
+| Method | Suffix | Access / response |
+| --- | --- | --- |
+| GET | `/activity` | Any current organization member; activity page |
+| GET | `/comments` | Any current organization member; comment page including tombstones |
+| POST | `/comments` | Any current member; `{ "body": "...", "requestId": "<uuid>" }`; 201 comment |
+| PATCH | `/comments/{comment}` | **Author only**; `{ "body": "...", "version": 1 }`; 200 updated comment |
+| DELETE | `/comments/{comment}?version=1` | **Author only**; 204; already deleted is idempotent |
+
+Notification scope: `/api/v1/organizations/{org}/notifications`.
+
+| Method | Suffix | Access / response |
+| --- | --- | --- |
+| GET | base | Current caller's notification page only |
+| GET | `/unread-count` | `{ "count": 0 }`, current caller only |
+| PATCH | `/{notification}/read` | 204, current recipient only, read timestamp set once |
+
+All list endpoints accept `limit` (default 20, 1–50) and optional `before` cursor,
+returning `{ "items": [...], "nextCursor": "..." | null }`. Sorting is fixed to
+`created_at DESC, id DESC`; there is no caller-supplied SQL sort expression. Cursors
+encode timestamp and UUID, are validated, and are always applied inside the caller's
+scope. They confer no authority. Notification DTOs expose only ID, organization,
+project/task IDs, kind, creation time, and read time; all destinations are resolved
+through the scoped task/activity relations.
+
+Comment mentions use `@[<canonical-user-uuid>]`, not display names. The server
+resolves up to 20 distinct mentioned IDs against current memberships and locks
+those memberships through commit. Bare `@Display Name` is literal text. Unknown or
+other-organization IDs fail generically with 400 `INVALID_MENTION`. Body markup is
+plain text; the browser renders it as text, never HTML. Comment DTO/input diagnostic
+strings redact bodies, and existing Web/JDBC logging remains at INFO.
+
+POST request IDs are scoped to organization/task/author. Replaying the same request
+and normalized body returns the current comment without creating another event or
+notification, including after later edits/deletion. Reusing a key with different
+content is 409 `IDEMPOTENCY_CONFLICT`. Edits/deletions use the displayed version;
+stale writes are 409 `COMMENT_VERSION_CONFLICT`. Only authors can edit/delete:
+OWNER/ADMIN have **no moderation override**. A deleted comment cannot be edited
+(410 `COMMENT_DELETED`). Scope misses are 404; wrong-author writes are 403
+`COMMENT_AUTHOR_REQUIRED`; invalid bodies, bounds, and cursors are 400. All routes
+require authentication. Membership and task row locks protect writes from concurrent
+revocation/reassignment; reads independently recheck membership and object scope.
+
+Retention: comment deletion clears the current body, removes mentions/mention
+notifications, and leaves a tombstone plus body-free activity. Membership removal
+retains comments/activity but cascades that recipient's notifications and mention
+edges. User-profile deletion, where existing creator FKs permit it, nulls actor and
+author references; display names are joined from profiles rather than snapshotted.
+Task/project/organization deletion cascades its comments, activity and notifications.
+There is no scheduled expiry/purge; backup and database storage reclamation policies
+are operational concerns, not guarantees of immediate physical erasure. Direct DBA
+changes outside the application are not an audited source. Old tasks gain history
+only from new actions after V5, rather than invented historical events.
+
+Run `./mvnw test`: PostgreSQL 17 Testcontainers validate all migrations and cover
+scope/authentication, author-only control, exact event values, mentions, notification
+privacy/read state, stable pagination, Unicode-safe and concurrent retries, member
+removal, cascade retention, and failures that roll back source/activity/notification
+writes together. Do not start the live backend just to validate V5. Before manual
+testing, explicitly choose a development database; normal startup there applies V5.
+A separately restricted runtime DB role needs the applicable DML on the new tables
+(and existing organization/task row-lock privileges); this migration changes no
+Supabase configuration or role grants and needs no new Auth-table access.

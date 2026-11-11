@@ -11,7 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class TaskService {
     private final TaskRepository tasks;
     private final ProjectRepository projects;
-    public TaskService(TaskRepository tasks, ProjectRepository projects) { this.tasks = tasks; this.projects = projects; }
+    private final com.projectflow.backend.collaboration.CollaborationService collaboration;
+    public TaskService(TaskRepository tasks, ProjectRepository projects, com.projectflow.backend.collaboration.CollaborationService collaboration) {
+        this.tasks = tasks; this.projects = projects; this.collaboration = collaboration;
+    }
     private ApiException missing(String kind) { return new ApiException(HttpStatus.NOT_FOUND, kind + "_NOT_FOUND", "Resource not found."); }
     private ApiException forbidden() { return new ApiException(HttpStatus.FORBIDDEN, "TASK_WRITE_FORBIDDEN", "You do not have permission to change this task."); }
     private boolean manager(String role) { return Set.of("OWNER", "ADMIN").contains(role); }
@@ -30,7 +33,9 @@ public class TaskService {
         if (!manager(scope(organization, project, user, true))) throw forbidden();
         if (request.title() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "A task title is required.");
         assignee(organization, request);
-        return tasks.create(organization, project, user, request);
+        Task created = tasks.create(organization, project, user, request);
+        collaboration.taskChanged(null, created, user);
+        return created;
     }
     @Transactional(readOnly = true)
     public List<Task> list(UUID organization, UUID project, UUID user) {
@@ -48,6 +53,8 @@ public class TaskService {
         Task existing = tasks.find(organization, project, task, true).orElseThrow(() -> missing("TASK"));
         if (!manager(role) && !(user.equals(existing.assigneeId()) && request.provided().equals(Set.of("status")))) throw forbidden();
         assignee(organization, request);
-        return tasks.update(organization, project, task, request);
+        Task updated = tasks.update(organization, project, task, request);
+        collaboration.taskChanged(existing, updated, user);
+        return updated;
     }
 }

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { canManageProjects } from "@/lib/projects";
 import { buildTaskPatch, canMoveTask, parseTask, TASK_STATUSES, TASK_PRIORITIES, TASK_STATUS_LABELS, taskError, validateTaskInput,
   type Task, type Member, type TaskDraft } from "@/lib/tasks";
+import { TaskDiscussion } from "./task-discussion";
 import { WorkspaceDialog } from "./workspace-dialog";
 
 type Props = { organizationId: string; projectId: string; taskId?: string; role: unknown; userId: string | null;
@@ -12,6 +13,7 @@ export function TaskDialog(props: Props) {
   const [loading, setLoading] = useState(!!props.taskId);
   const [error, setError] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
+  const [discussionPending, setDiscussionPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!props.taskId) return;
@@ -27,8 +29,8 @@ export function TaskDialog(props: Props) {
     }
     void load(); return () => controller.abort();
   }, [props.organizationId, props.projectId, props.taskId, attempt]);
-  return <WorkspaceDialog title={props.taskId ? "Task details" : "New task"} eyebrow="PROJECTFLOW / TASKS" closeLabel="Close task dialog" pending={pending} onClose={props.onClose}>
-    {loading ? <p className="project-loading" role="status">Loading task…</p> : error ? <div className="project-error" role="alert">{taskError(error)}{error === 401 ? <a className="quiet-link" href="/login">Sign in again</a> : <button className="dashboard-button subtle" onClick={() => { setError(null); setLoading(true); setAttempt(value => value + 1); }}>Try again</button>}</div> : <TaskForm {...props} task={task} onPending={setPending} />}
+  return <WorkspaceDialog title={props.taskId ? "Task details" : "New task"} eyebrow="PROJECTFLOW / TASKS" closeLabel="Close task dialog" pending={pending || discussionPending} onClose={props.onClose}>
+    {loading ? <p className="project-loading" role="status">Loading task…</p> : error ? <div className="project-error" role="alert">{taskError(error)}{error === 401 ? <a className="quiet-link" href="/login">Sign in again</a> : <button className="dashboard-button subtle" onClick={() => { setError(null); setLoading(true); setAttempt(value => value + 1); }}>Try again</button>}</div> : <><fieldset className="task-detail-fields" disabled={discussionPending}><TaskForm {...props} task={task} onPending={setPending} /></fieldset>{task && <fieldset className="task-detail-fields" disabled={pending}><TaskDiscussion key={task.id} organizationId={props.organizationId} projectId={props.projectId} taskId={task.id} userId={props.userId} members={props.members} onPending={setDiscussionPending} /></fieldset>}</>}
   </WorkspaceDialog>;
 }
 function TaskForm({ task, onPending, ...props }: Props & { task: Task | null; onPending: (pending: boolean) => void }) {
