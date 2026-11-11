@@ -337,3 +337,25 @@ select option { background: var(--app-panel); color: var(--app-text); }
 @media (max-width: 580px) { .topbar-actions { gap: 10px; }.comment-actions { gap: 12px; }.comment-list article > header { flex-direction: column; } }
 .task-detail-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .comment-list strong, .activity-timeline strong { overflow-wrap: anywhere; min-width: 0; }
+
+/* Phase 11: project backlog and sprint planning. */
+.sprint-planning { margin: 0 0 24px; }
+.sprint-planning h3 { margin: 10px 0; font-size: 18px; font-weight: 550; }
+.sprint-planning h4 { margin: 15px 0; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.sprint-planning .comment-actions { margin-top: 0; }
+.sprint-filter { margin: 20px 0; color: var(--page-muted); font-size: 12px; }
+.sprint-filter select, .planning-fields select { background: var(--page-input); color: var(--page-text); border: 1px solid var(--page-border); border-radius: 6px; padding: 9px 10px; width: 100%; font: inherit; font-size: 12px; }
+.sprint-filter select { margin-top: 9px; max-width: 420px; display: block; }
+.sprint-summary { border-top: 1px solid var(--app-border); padding-top: 10px; }
+.sprint-summary > p { font-size: 13px; color: var(--page-muted); overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.8; }
+.sprint-progress { margin: 18px 0; font-size: 12px; color: var(--page-text); line-height: 1.8; }
+.sprint-progress progress { width: min(100%, 380px); height: 8px; accent-color: var(--page-accent); margin-right: 12px; }
+.sprint-progress > span { white-space: nowrap; }
+.planning-task-list { list-style: none; margin: 0; padding: 0; }
+.planning-task-list > li { border-top: 1px solid var(--app-border); padding: 17px 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 1fr); gap: 20px; }
+.planning-fields { display: grid; grid-template-columns: minmax(100px, 1fr) 95px auto; gap: 9px; align-items: end; }
+.planning-fields label { font-size: 11px; color: var(--page-muted); font-weight: 400; }
+.planning-fields button { font-size: 11px !important; padding: 8px; }
+.sprint-feedback { background: var(--page-error-bg); color: var(--page-error); border: 1px solid var(--page-error-border); border-radius: 7px; padding: 14px; font-size: 13px; line-height: 1.8; }
+@media (max-width: 1000px) { .planning-task-list > li { grid-template-columns: 1fr; gap: 12px; } }
+@media (max-width: 580px) { .planning-fields { grid-template-columns: minmax(0, 1fr) 85px; }.planning-fields button { grid-column: 1 / -1; }.sprint-planning .discussion-heading { align-items: flex-start; } }

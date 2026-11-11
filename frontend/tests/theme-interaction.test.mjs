@@ -13,7 +13,12 @@ test('appearance persistence, live system preference, keyboard, tab sync and dia
  createRoot(document.getElementById('root')).render(<App/>);`,{headScript:themeScript});
  const theme=()=>evaluate('document.documentElement.dataset.theme');
  const choose=async value=>{await evaluate(`document.querySelector('input[value="${value}"]').click()`);await until(()=>evaluate(`document.querySelector('input[value="${value}"]').checked`),'selection failed')};
- const system=async value=>command('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
+ const system=async value=>{
+   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
+   // Let Chrome report each media change before applying the next override;
+   // otherwise rapid dark/light overrides can coalesce within one frame.
+   await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ };
  await until(()=>evaluate('!!document.querySelector(".appearance-option")'),'no controls');
  assert.equal(await theme(),'dark');await choose('light');assert.equal(await theme(),'light');
  assert.equal(await evaluate('localStorage.getItem("projectflow.appearance")'),'light');

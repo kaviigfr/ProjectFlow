@@ -517,3 +517,92 @@ coverage includes text/mention rendering, retry keys, edit/delete confirmations,
 authorization errors, loading/empty states, older pages, organization resets,
 notification read/count/navigation, and theme inheritance. They never write live
 comments, tasks, or notifications.
+
+## Phase 11: backlog, sprint planning, and Agile workflows
+
+Open any project to see **Backlog & sprints** above the existing Kanban. **Board
+view** supports All tasks, Product backlog, Active sprint, and individual planned or
+completed sprints. The same Kanban cards/status controls and task dialog remain in
+use. A backlog task is any task with no sprint association, regardless of its task
+status. Existing notifications still open the exact task, and comments/history stay
+attached when tasks move. New tasks are always created unscheduled; the selected
+sprint view explains how to assign them from the backlog.
+
+OWNER/ADMIN see **New sprint**, planned metadata editing, **Start sprint**, **Complete
+sprint**, and per-task planning forms. MEMBER can read all planning information and
+retain status controls for their assigned tasks, but cannot plan/estimate. Forms
+allow optional goal, valid name/date ranges, and estimates 1, 2, 3, 5, 8, 13, 21 or
+Unestimated. Sprint/estimate edits are partial; unchanged fields are not sent. Use
+**Save plan** to move a task into a planned/active sprint or return it to backlog.
+Completed task associations/estimates cannot be changed through planning.
+
+Start and completion use native confirmation dialogs. Completion reloads the sprint
+before confirmation, displays original progress and unfinished count, and requires
+an explicit choice when unfinished work exists: return to backlog, or move to a
+selected **other planned sprint**. There is no automatic fallback or preselected
+choice. The server revalidates everything at commit; stale state, an active project
+sprint, or a destination whose state changed produce safe actionable errors. Close,
+refresh planning, and reopen the dialog to refresh stale completion decisions.
+Empty/all-DONE sprints can complete without choosing a destination. All success
+messages follow validated scoped server responses, and writes are never retried
+silently. An ambiguous create may have succeeded; refresh before creating again.
+
+Progress shows completed/total task and point counts, unfinished work, goal, dates,
+status, and an accessible percentage bar. Percentage is task-based (two decimal
+places); unestimated tasks contribute zero points; empty sprints show 0%. Completed
+views clearly label the historical snapshot taken **before** unfinished work moved.
+The remaining task cards are the tasks still associated with the sprint, while
+its snapshot describes all original work. Later ordinary task status edits do not
+rewrite those historical results. **Sprint history** shows lifecycle actions and
+completion destination/count decisions. Current task activity also records planning
+changes; no unnecessary assignment or mention notifications are generated.
+
+New authenticated Next.js proxies under `/api/organizations/{org}/projects/{project}`:
+
+- `GET/POST /sprints`, `GET/PATCH /sprints/{id}`
+- `POST /sprints/{id}/start`, `POST /sprints/{id}/complete`
+- `GET /sprints/{id}/progress`, `GET /sprints/{id}/history`
+- `GET /backlog`, `PATCH /tasks/{task}/planning`
+
+They verify SSR sessions, keep JWTs server-side, validate UUID paths, allowlist bodies
+and responses, check mutation origin, disable caching/redirects, and use timeouts.
+Unknown role/actor/status/progress fields, invalid estimates/dates, malformed scope,
+and mismatched response objects fail closed. Task responses add nullable planning
+fields; old request contracts are unchanged. No service-role key, credential, or
+Supabase configuration is added to browser code. All views use existing theme
+tokens, focus controls, native dialogs, keyboard-accessible selects, and responsive
+layouts. Organization/project remounts abort or ignore stale planning reads/results.
+Progress is reloaded after Kanban status changes or planning saves. Refresh planning
+also reloads the board tasks. The all-tasks board remains usable if the sprint read
+fails.
+
+Manual testing (use an explicitly chosen development database only):
+
+1. Stop the backend before V6 is placed on a running development classpath. Configure
+   an isolated development DB, then start the backend so Flyway applies V6 there.
+   Start the frontend with `npm run dev` and open a project.
+2. Verify existing tasks are in Product backlog and unestimated. As OWNER/ADMIN,
+   create two planned sprints, edit a goal/date range, set story points, and move
+   tasks into the first sprint. Open the existing task dialog and post a comment.
+3. Start the first sprint. A concurrent attempt to start the other must fail; a
+   different project may have its own active sprint. As MEMBER, planning controls
+   are absent while assigned-task status controls still work.
+4. Mark some tasks DONE. Complete the active sprint: check the summary, cancel once,
+   then explicitly choose backlog or the other planned sprint and confirm. Verify
+   DONE tasks remain in the source and unfinished status/assignee/points/discussion
+   remain intact. Reopen the source to verify original counts and completion choice.
+5. Check empty/all-DONE completion, stale destination state, session/permission
+   errors, other-project/organization IDs, and late responses during workspace
+   changes. No failed operation should manufacture success or partially move tasks.
+6. Check all-tasks/active/backlog filters, notification task links, comments, task
+   activity, mobile widths, keyboard navigation, native dialog focus, and Dark,
+   Light, and System appearances.
+
+Run frontend tests (`node --test --test-concurrency=1 tests/*.test.mjs` when isolating
+headless browser resources), lint, production build, and `npx tsc --noEmit`. Sprint
+tests cover validation/proxy security, scoped responses, backlog/planning, creation,
+start/completion confirmations and destinations, snapshots, conflict/loading/empty
+states, member restrictions, and reuse of the existing Kanban/dialog/theme. All
+browser fixtures stub writes; they never create live sprints. Lists are currently
+unpaginated. No sprint deletion/cancellation, velocity/burndown, realtime push,
+planning optimistic versions, or automatic write retries are included in this phase.

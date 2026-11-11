@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { canManageProjects, isUuid, type Project } from "@/lib/projects";
 import type { Organization } from "@/lib/dashboard-data";
 import { canMoveTask, parseTask, parseMembers, TASK_STATUSES, TASK_STATUS_LABELS, taskError, type Task, type Member, type TaskStatus } from "@/lib/tasks";
+import { SprintPlanning } from "./sprint-planning";
 import { TaskDialog } from "./task-dialog";
 
 type Loaded = { kind: "loading" } | { kind: "error"; status: number } | { kind: "ready"; tasks: Task[] };
@@ -19,6 +20,8 @@ export function TaskBoard({ organization, project, currentUserId, onBack, onProj
   const [busy, setBusy] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [activeSprintId, setActiveSprintId] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<number | null>(null);
   const mutation = useRef(false);
   const alive = useRef(true);
@@ -55,7 +58,7 @@ export function TaskBoard({ organization, project, currentUserId, onBack, onProj
     if (!alive.current) return;
     setState(previous => previous.kind === "ready" ? { kind: "ready", tasks: previous.tasks.some(item => item.id === task.id)
       ? previous.tasks.map(item => item.id === task.id ? task : item) : [...previous.tasks, task] } : previous);
-    setDialog(null); setNotice("Task saved.");
+    setDialog(null); setNotice(dialog === "new" && filter !== "all" && filter !== "backlog" ? "Task saved to the product backlog. Assign it to a sprint from planning." : "Task saved.");
   }
   async function move(task: Task, status: TaskStatus) {
     if (mutation.current || task.status === status || !canMoveTask(task, role, currentUserId)) return;
@@ -83,6 +86,7 @@ export function TaskBoard({ organization, project, currentUserId, onBack, onProj
   return <section className="task-board-view" aria-label={`Task board for ${project.name}`}>
     <button className="quiet-link" onClick={onBack}>← All projects</button>
     <div className="projects-toolbar task-board-toolbar"><div><span className="section-overline">{organization.name} / PROJECT</span><h2>{project.name}</h2><p>{project.description || "A clear view of your project’s next steps."}</p></div><div className="board-actions"><button className="dashboard-button subtle" onClick={onProjectDetails}>Project details</button><button className="dashboard-button subtle" onClick={refresh} disabled={!!busy}>Refresh board</button>{manager && state.kind === "ready" && <button className="dashboard-button" onClick={() => setDialog("new")}>＋ New Task</button>}</div></div>
+    {state.kind === "ready" && <SprintPlanning organizationId={organization.id} projectId={project.id} tasks={state.tasks} members={members} manager={manager} filter={filter} onFilter={setFilter} onOpenTask={task => setDialog(task.id)} onTaskChanged={task => setState(old => old.kind === "ready" ? { kind: "ready", tasks: old.tasks.map(item => item.id === task.id ? task : item) } : old)} onChanged={message => { setNotice(message); setState({ kind: "loading" }); setAttempt(n => n + 1); }} onActiveSprint={setActiveSprintId} onRefresh={refresh} />}
     {state.kind === "ready" && <p className="board-guidance">{manager ? "Create, assign, and move tasks. Drag cards or use the status controls." : "Browse all tasks. Members can move only tasks assigned to them using drag-and-drop or the status controls."} {!organization.membershipRole && "Role unavailable; changes are disabled."}</p>}
     {memberError && <div className="projects-access-note" role="status">{memberError === 401 ? taskError(401) : "The member list couldn’t load. Assignment controls are disabled; task data remains available."}{memberError === 401 && <a className="quiet-link" href="/login">Sign in again</a>}</div>}
     <p className="form-success" role="status" aria-live="polite">{notice}</p>
@@ -91,7 +95,7 @@ export function TaskBoard({ organization, project, currentUserId, onBack, onProj
     {state.kind === "loading" && <div className="project-list-skeleton" role="status" aria-busy="true">Loading task board…{TASK_STATUSES.map(status => <div key={status}><i /><i /></div>)}</div>}
     {state.kind === "error" && <div className="project-error" role="alert"><strong>HTTP {state.status}</strong><p>{taskError(state.status)}</p>{state.status === 401 ? <a className="dashboard-button subtle" href="/login">Sign in again</a> : <button className="dashboard-button subtle" onClick={refresh}>Try again</button>}</div>}
     {state.kind === "ready" && <div className="kanban-board" aria-label="Task status columns">{TASK_STATUSES.map(status => {
-      const tasks = state.tasks.filter(task => task.status === status);
+      const tasks = state.tasks.filter(task => task.status === status && (filter === "all" || (filter === "backlog" ? !task.sprintId : (filter === "active" ? activeSprintId !== null && task.sprintId === activeSprintId : task.sprintId === filter))));
       return <section className={`kanban-column column-${status.toLowerCase()}`} key={status} aria-label={TASK_STATUS_LABELS[status]} onDragOver={event => { if (event.dataTransfer.types.includes("application/x-projectflow-task")) event.preventDefault(); }} onDrop={event => drop(event, status)}>
         <header><span className="column-dot" /><h3>{TASK_STATUS_LABELS[status]}</h3><span className="column-count">{tasks.length}</span></header>
         <div className="kanban-cards">{tasks.length === 0 && <p className="column-empty">No tasks here yet.</p>}{tasks.map(task => {
@@ -101,7 +105,7 @@ export function TaskBoard({ organization, project, currentUserId, onBack, onProj
             if (!movable || busy) { event.preventDefault(); return; }
             event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-projectflow-task", JSON.stringify({ organizationId: organization.id, projectId: project.id, taskId: task.id }));
           }}>
-            <div className="task-card-meta"><span className="task-priority">{task.priority.charAt(0) + task.priority.slice(1).toLowerCase()}</span>{task.assigneeId === currentUserId && <span className="assigned-to-you">Yours</span>}</div>
+            <div className="task-card-meta"><span className="task-priority">{task.priority.charAt(0) + task.priority.slice(1).toLowerCase()}</span>{task.storyPoints != null && <span className="task-priority">{task.storyPoints} pts</span>}{task.assigneeId === currentUserId && <span className="assigned-to-you">Yours</span>}</div>
             <button className="task-title-button" onClick={() => setDialog(task.id)} aria-label={`View task ${task.title}`}>{task.title}</button>
             {task.description && <p className="task-card-description">{task.description}</p>}
             <div className="task-card-foot"><span title={task.assigneeId || undefined}>{assignee?.fullName || (task.assigneeId ? "Assigned member" : "Unassigned")}</span>{task.dueDate && <time dateTime={task.dueDate} title="Due date">{task.dueDate}</time>}</div>

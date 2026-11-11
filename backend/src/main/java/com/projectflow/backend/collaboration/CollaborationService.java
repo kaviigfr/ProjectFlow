@@ -90,6 +90,8 @@ public class CollaborationService {
             UUID event=event(org,task,actor,"TASK_CREATED",null,null,null,null);
             notify(org,after.assigneeId(),actor,event,null,"TASK_ASSIGNED"); return;
         }
+        if (!Objects.equals(before.sprintId(),after.sprintId())) event(org,task,actor,"SPRINT_CHANGED","sprintId",before.sprintId()==null?null:before.sprintId().toString(),after.sprintId()==null?null:after.sprintId().toString(),null);
+        if (!Objects.equals(before.storyPoints(),after.storyPoints())) event(org,task,actor,"ESTIMATE_CHANGED","storyPoints",before.storyPoints()==null?null:before.storyPoints().toString(),after.storyPoints()==null?null:after.storyPoints().toString(),null);
         if (before.status()!=after.status()) event(org,task,actor,"STATUS_CHANGED","status",before.status().name(),after.status().name(),null);
         if (before.priority()!=after.priority()) event(org,task,actor,"PRIORITY_CHANGED","priority",before.priority().name(),after.priority().name(),null);
         if (!Objects.equals(before.assigneeId(),after.assigneeId())) {

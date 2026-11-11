@@ -455,3 +455,111 @@ testing, explicitly choose a development database; normal startup there applies 
 A separately restricted runtime DB role needs the applicable DML on the new tables
 (and existing organization/task row-lock privileges); this migration changes no
 Supabase configuration or role grants and needs no new Auth-table access.
+
+## Phase 11: sprint planning and Agile workflows
+
+V6 (`V6__sprint_planning.sql`) adds scoped `sprints` and `sprint_history` tables,
+nullable task `sprint_id` and `story_points`, and task audit vocabulary for planning
+changes. V1–V5 are unchanged. Existing tasks keep their IDs and initially have no
+sprint or estimate. A composite task→sprint FK enforces the **same organization and
+project**. A PostgreSQL partial unique index on project ID where status is ACTIVE
+prevents two active sprints, including concurrent requests. Dates are calendar dates
+in years 0001–9999 with end >= start; name is nonblank, <=150 characters before
+trimming; optional goal is nullable and <=2,000 characters. Past/future dates are
+allowed; explicit lifecycle actions determine actual started/completed timestamps.
+
+Sprint lifecycle is **PLANNED → ACTIVE → COMPLETED**. Multiple planned/completed
+sprints are allowed. Only planned metadata can be edited. Starting and completing
+are explicit manager actions; completed sprints cannot restart. No delete/cancel
+endpoint is added. OWNER/ADMIN may create/edit/start/complete and plan tasks; all
+current organization members may read. MEMBER's existing assigned-task status-only
+permission remains unchanged, and cannot be used to assign sprints or estimates.
+Actors are JWT-derived; client status, ownership, audit, and progress fields are
+rejected. Every operation checks current membership and complete object scope.
+
+Base: `/api/v1/organizations/{org}/projects/{project}`.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET / POST | `/sprints` | Ordered sprint array / create planned sprint (201 + Location) |
+| GET / PATCH | `/sprints/{id}` | Sprint including progress / partial planned metadata edit |
+| POST | `/sprints/{id}/start` | Start planned sprint, 200 updated sprint |
+| POST | `/sprints/{id}/complete` | Atomic completion, 200 sprint with historical progress |
+| GET | `/sprints/{id}/progress` | Server-derived progress metrics |
+| GET | `/sprints/{id}/history` | Ordered lifecycle audit and completion decisions |
+| GET | `/backlog` | Unscheduled tasks, independent of their Kanban status |
+| PATCH | `/tasks/{task}/planning` | Partial `{ sprintId, storyPoints }`, 200 updated task |
+
+Create body: `{ "name": "Sprint one", "goal": "Outcome", "startDate": "2027-01-01",
+"endDate": "2027-01-14" }`. PATCH accepts any nonempty subset of those fields; null
+goal clears it. Planning accepts sprint UUID or null (backlog), and an estimate from
+**1, 2, 3, 5, 8, 13, 21**, or null (unestimated). Omitted fields are preserved. Tasks
+can enter planned or active sprints only. Completed-sprint task associations and
+estimates are locked, so completed tasks remain associated. Existing task creation
+and PATCH bodies are unchanged; task responses add nullable `sprintId`/`storyPoints`.
+New tasks are unscheduled; planning is always a separate explicit action.
+
+Completion must include an explicit unfinished-work decision when any task is not
+DONE:
+
+```json
+{ "unfinishedAction": "BACKLOG" }
+```
+
+or:
+
+```json
+{ "unfinishedAction": "SPRINT", "destinationSprintId": "<planned-sprint-uuid>" }
+```
+
+The destination must be another PLANNED sprint in the same organization/project.
+Active, completed, unknown, foreign, or self destinations fail safely. DONE tasks
+stay in the source; unfinished tasks retain status, assignee, estimates, comments,
+mentions, and notifications. No status reset or assignment notification occurs.
+If no unfinished tasks exist, `{}` (or NONE with no destination) can complete the
+sprint. Existing lifecycle transitions reject repeats rather than creating duplicate
+history. No write is automatically retried.
+
+Planning/lifecycle mutations lock the scoped project `FOR NO KEY UPDATE` after a
+membership share lock. Completion additionally locks all source task rows in ID
+order, synchronizing with ordinary task status edits, then recomputes its metrics.
+Snapshot storage, all task transfers, task activity, terminal state, and lifecycle
+history share one transaction. The unique active index is an additional database
+backstop. Partial independent task planning and planned metadata edits preserve
+omitted fields; optimistic versions for these planning endpoints are not included.
+
+Progress fields: totalTasks, completedTasks (status DONE), remainingTasks,
+totalStoryPoints, completedStoryPoints, remainingStoryPoints, completionPercentage.
+Unestimated tasks count toward task totals but contribute zero points. Percentage
+is **task-based**, rounded to two decimal places; empty sprints show 0%. Planned and
+active progress is live. Completion stores immutable original counts/points **before**
+unfinished work moves out. Completed reporting always uses that snapshot, so an
+unfinished transfer cannot make the source appear 100% successful. Existing all-task
+status/title/assignee edits remain allowed by the earlier permissions, including on
+a previously completed task; they do not rewrite historical results.
+
+`sprint_history` stores CREATED/UPDATED/STARTED/COMPLETED, actor, timestamp, explicit
+completion choice, destination, and number moved. Task activity separately records
+SPRINT_CHANGED/ESTIMATE_CHANGED with safe old/new UUID or point values; lifecycle
+entries are not inserted as unrelated task events. No extra notifications are sent.
+There is no task content snapshot, sprint burndown, velocity, manual ordering, or
+story-point-based completion percentage. Lists currently use stable createdAt/id
+ordering without pagination, consistent with the existing project task list.
+
+Retention: project/organization deletion cascades sprints, tasks, and sprint history.
+Sprint FK restrictions prevent silently deleting an associated sprint or historical
+destination. Nullable actor/creator references can survive profile deletion where
+other existing FKs permit it. Completed counts survive subsequent task changes;
+no retention job or hosted database configuration change is introduced. A restricted
+runtime role needs the new table DML, SELECT/UPDATE on the new task columns, and
+existing row-lock permissions; V6 grants no
+roles or Auth-table privileges.
+
+Before adding/running migrations, **stop the backend**: DevTools can restart and
+apply Flyway changes automatically. V6 was created with no Java backend running and
+validated only in disposable PostgreSQL 17 Testcontainers. For manual testing,
+explicitly select an isolated development database before starting the backend;
+never use hosted/shared production data for these checks. Run `./mvnw test` for
+sprint validation, role/tenant isolation, concurrent starts and the unique index,
+completion choices/destinations, atomic rollback, estimates, snapshots, collaboration
+preservation, and project deletion, alongside all existing regression tests.

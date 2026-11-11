@@ -6,7 +6,7 @@ export type TaskPriority = typeof TASK_PRIORITIES[number];
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = { BACKLOG: "Backlog", TODO: "To Do", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", DONE: "Done" };
 export type Task = { id: string; organizationId: string; projectId: string; title: string; description: string | null;
   status: TaskStatus; priority: TaskPriority; dueDate: string | null; assigneeId: string | null;
-  createdBy: string; createdAt: string; updatedAt: string };
+  createdBy: string; createdAt: string; updatedAt: string; sprintId?: string | null; storyPoints?: number | null };
 export type Member = { id: string; fullName: string; role: "OWNER" | "ADMIN" | "MEMBER" };
 export type TaskDraft = { title: string; description: string; status: TaskStatus; priority: TaskPriority; dueDate: string; assigneeId: string };
 export type TaskInput = Partial<{ title: string; description: string | null; status: TaskStatus; priority: TaskPriority; dueDate: string | null; assigneeId: string | null }>;
@@ -33,7 +33,8 @@ export function parseTask(value: unknown, organizationId: string, projectId: str
     || (value.dueDate !== null && !validTaskDate(value.dueDate)) || (value.assigneeId !== null && (typeof value.assigneeId !== "string" || !isUuid(value.assigneeId)))
     || typeof value.createdBy !== "string" || !isUuid(value.createdBy) || typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))
     || typeof value.updatedAt !== "string" || !Number.isFinite(Date.parse(value.updatedAt))) return null;
-  return { id: value.id, organizationId, projectId, title: value.title, description: value.description as string | null, status: value.status as TaskStatus,
+  if (("sprintId" in value && value.sprintId !== null && (typeof value.sprintId !== "string" || !isUuid(value.sprintId))) || ("storyPoints" in value && value.storyPoints !== null && ![1, 2, 3, 5, 8, 13, 21].includes(Number(value.storyPoints))) || ("storyPoints" in value && value.storyPoints !== null && typeof value.storyPoints !== "number")) return null;
+  return { ...("sprintId" in value ? { sprintId: value.sprintId as string | null } : {}), ...("storyPoints" in value ? { storyPoints: value.storyPoints as number | null } : {}), id: value.id, organizationId, projectId, title: value.title, description: value.description as string | null, status: value.status as TaskStatus,
     priority: value.priority as TaskPriority, dueDate: value.dueDate as string | null, assigneeId: value.assigneeId as string | null,
     createdBy: value.createdBy, createdAt: value.createdAt, updatedAt: value.updatedAt };
 }

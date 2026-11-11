@@ -14,7 +14,7 @@ public class TaskRepository {
             rs.getString("title"), rs.getString("description"), TaskStatus.valueOf(rs.getString("status")),
             TaskPriority.valueOf(rs.getString("priority")), rs.getObject("due_date", LocalDate.class),
             rs.getObject("assignee_id", UUID.class), rs.getObject("created_by", UUID.class),
-            rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
+            rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getObject("sprint_id", UUID.class), rs.getObject("story_points", Integer.class));
     public Task create(UUID organization, UUID project, UUID user, TaskRequest request) {
         return jdbc.query("""
                 INSERT INTO projectflow.tasks (organization_id, project_id, title, description, status, priority, due_date, assignee_id, created_by)

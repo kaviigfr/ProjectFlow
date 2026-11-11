@@ -1,6 +1,6 @@
 import { isUuid } from "./projects.ts";
 export type Comment = { id: string; organizationId: string; taskId: string; authorId: string | null; authorName: string | null; body: string | null; version: number; createdAt: string; updatedAt: string; deletedAt: string | null };
-export const EVENT_TYPES = ["TASK_CREATED", "STATUS_CHANGED", "PRIORITY_CHANGED", "ASSIGNEE_CHANGED", "TASK_EDITED", "COMMENT_CREATED", "COMMENT_EDITED", "COMMENT_DELETED"] as const;
+export const EVENT_TYPES = ["TASK_CREATED", "STATUS_CHANGED", "PRIORITY_CHANGED", "ASSIGNEE_CHANGED", "TASK_EDITED", "COMMENT_CREATED", "COMMENT_EDITED", "COMMENT_DELETED", "SPRINT_CHANGED", "ESTIMATE_CHANGED"] as const;
 export type Activity = { id: string; organizationId: string; taskId: string; actorId: string | null; actorName: string | null; eventType: typeof EVENT_TYPES[number]; fieldName: string | null; beforeValue: string | null; afterValue: string | null; commentId: string | null; createdAt: string };
 export type Notification = { id: string; organizationId: string; projectId: string; taskId: string; kind: "MENTION" | "TASK_ASSIGNED"; createdAt: string; readAt: string | null };
 export type Page<T> = { items: T[]; nextCursor: string | null };
@@ -17,7 +17,7 @@ export function parseComment(v: unknown, org: string, task: string, id?: string)
 }
 export function parseActivity(v: unknown, org: string, task: string): Activity | null {
   if (!object(v) || !uuid(v.id) || v.organizationId !== org || v.taskId !== task || !optionalId(v.actorId) || !nullable(v.actorName)
-      || !EVENT_TYPES.includes(v.eventType as Activity["eventType"]) || !(v.fieldName === null || ["status", "priority", "assigneeId", "title", "description", "dueDate"].includes(String(v.fieldName)))
+      || !EVENT_TYPES.includes(v.eventType as Activity["eventType"]) || !(v.fieldName === null || ["status", "priority", "assigneeId", "title", "description", "dueDate", "sprintId", "storyPoints"].includes(String(v.fieldName)))
       || !nullable(v.beforeValue) || !nullable(v.afterValue) || !optionalId(v.commentId) || !date(v.createdAt)) return null;
   return { id: v.id, organizationId: org, taskId: task, actorId: v.actorId, actorName: v.actorName, eventType: v.eventType as Activity["eventType"], fieldName: v.fieldName as string | null, beforeValue: v.beforeValue, afterValue: v.afterValue, commentId: v.commentId, createdAt: v.createdAt };
 }
@@ -40,7 +40,7 @@ export function collaborationError(status: number) {
   return "The request could not complete. Refresh before retrying; changes may have succeeded.";
 }
 export function activityLabel(a: Activity) {
-  const labels = { TASK_CREATED: "created the task", STATUS_CHANGED: "changed status", PRIORITY_CHANGED: "changed priority", ASSIGNEE_CHANGED: "changed the assignee", TASK_EDITED: `updated ${a.fieldName || "the task"}`, COMMENT_CREATED: "added a comment", COMMENT_EDITED: "edited a comment", COMMENT_DELETED: "deleted a comment" };
+  const labels = { TASK_CREATED: "created the task", STATUS_CHANGED: "changed status", PRIORITY_CHANGED: "changed priority", ASSIGNEE_CHANGED: "changed the assignee", TASK_EDITED: `updated ${a.fieldName || "the task"}`, COMMENT_CREATED: "added a comment", COMMENT_EDITED: "edited a comment", COMMENT_DELETED: "deleted a comment", SPRINT_CHANGED: "changed sprint assignment", ESTIMATE_CHANGED: "changed the story point estimate" };
   return labels[a.eventType];
 }
 export function validateCommentInput(raw: unknown, create: boolean) {
