@@ -1,0 +1,7 @@
+export const org='11111111-1111-4111-8111-111111111111', project='22222222-2222-4222-8222-222222222222', user='44444444-4444-4444-8444-444444444444', sprint='33333333-3333-4333-8333-333333333333';
+export const overview={organizationId:org,projectId:project,asOfDate:'2026-11-12',totalTasks:5,completedTasks:2,inProgressTasks:1,todoTasks:1,backlogTasks:1,inReviewTasks:0,overdueTasks:1,unassignedOpenTasks:1,estimatedTasks:3,totalStoryPoints:13,completionPercentage:40};
+export const sprints={organizationId:org,projectId:project,completedSprints:1,activeSprint:{id:project,name:'Current sprint',totalTasks:2,completedTasks:1,completionPercentage:50},recentSprints:[{id:sprint,name:'Sprint one',completedAt:'2026-11-10T00:00:00Z',totalTasks:3,completedTasks:2,scopeStoryPoints:13,completedStoryPoints:8,completionPercentage:66.67}],averageVelocity:8,velocitySampleSize:1};
+export const workload={organizationId:org,projectId:project,unassignedTasks:1,unassignedOpenTasks:1,members:[{userId:user,fullName:'Member',totalTasks:4,completedTasks:2,activeTasks:2,estimatedActiveTasks:1,remainingStoryPoints:5}]};
+export const emptyOverview={...overview,totalTasks:0,completedTasks:0,inProgressTasks:0,todoTasks:0,backlogTasks:0,inReviewTasks:0,overdueTasks:0,unassignedOpenTasks:0,estimatedTasks:0,totalStoryPoints:null,completionPercentage:0};
+export const emptySprints={...sprints,completedSprints:0,activeSprint:null,recentSprints:[],averageVelocity:null,velocitySampleSize:0};
+export const emptyWorkload={...workload,unassignedTasks:0,unassignedOpenTasks:0,members:[]};

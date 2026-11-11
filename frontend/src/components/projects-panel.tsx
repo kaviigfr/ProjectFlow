@@ -7,6 +7,7 @@ import { DashboardIcon as Icon } from "./dashboard-icon";
 import { ProjectForm } from "./project-form";
 import { WorkspaceDialog as ProjectModal } from "./workspace-dialog";
 import { TaskBoard } from "./task-board";
+import { ProjectAnalytics } from "./project-analytics";
 
 type Load<T> = { kind: "loading" } | { kind: "ready"; data: T } | { kind: "error"; status: number };
 function Status({ project }: { project: Project }) {
@@ -58,6 +59,7 @@ export function ProjectsPanel({ organization, currentUserId = null, initialProje
   const [denied, setDenied] = useState(false);
   const [notice, setNotice] = useState("");
   const [dismissedLink, setDismissedLink] = useState(false);
+  const [projectView, setProjectView] = useState<"board" | "analytics">("board");
   const [boardProject, setBoardProject] = useState<Project | null>(null);
   const canEdit = canManageProjects(organization.membershipRole) && !denied;
   useEffect(() => {
@@ -87,7 +89,7 @@ export function ProjectsPanel({ organization, currentUserId = null, initialProje
     {dialog && dialog !== "new" && <ProjectDetail key={dialog} organizationId={organization.id} projectId={dialog} canEdit={canEdit} onClose={() => setDialog(null)} onSaved={saved} onForbidden={forbidden} />}
   </>;
   const activeBoard = boardProject || (!dismissedLink && state.kind === "ready" ? state.data.find(project => project.id === initialProjectId) : null);
-  if (activeBoard) return <><TaskBoard key={`${organization.id}-${activeBoard.id}`} organization={organization} project={activeBoard} currentUserId={currentUserId} onBack={() => { setBoardProject(null); setDismissedLink(true); }} onProjectDetails={() => setDialog(activeBoard.id)} initialTaskId={activeBoard.id === initialProjectId && !dismissedLink ? initialTaskId : undefined} />{dialogs}</>;
+  if (activeBoard) return <><nav className="project-view-nav" aria-label="Project views"><button className="dashboard-button subtle" aria-current={projectView === "board" ? "page" : undefined} onClick={() => setProjectView("board")}>Board</button><button className="dashboard-button subtle" aria-current={projectView === "analytics" ? "page" : undefined} onClick={() => setProjectView("analytics")}>Analytics</button>{projectView === "analytics" && <button className="dashboard-button subtle" onClick={() => { setBoardProject(null); setDismissedLink(true); setProjectView("board"); }}>Back to projects</button>}</nav>{projectView === "analytics" ? <ProjectAnalytics organizationId={organization.id} projectId={activeBoard.id} projectName={activeBoard.name} /> : <TaskBoard key={`${organization.id}-${activeBoard.id}`} organization={organization} project={activeBoard} currentUserId={currentUserId} onBack={() => { setBoardProject(null); setDismissedLink(true); }} onProjectDetails={() => setDialog(activeBoard.id)} initialTaskId={activeBoard.id === initialProjectId && !dismissedLink ? initialTaskId : undefined} />}{dialogs}</>;
   return <section className="projects-view" aria-label={`Projects in ${organization.name}`}>
     <div className="projects-toolbar"><div><span className="section-overline">{organization.name}</span><h2>Ideas into momentum.</h2><p>Your workspace projects, all in one place.</p></div>
       {canEdit && state.kind === "ready" && <button className="dashboard-button" onClick={() => setDialog("new")}><span aria-hidden="true">＋</span> New Project</button>}

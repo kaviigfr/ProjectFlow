@@ -606,3 +606,67 @@ states, member restrictions, and reuse of the existing Kanban/dialog/theme. All
 browser fixtures stub writes; they never create live sprints. Lists are currently
 unpaginated. No sprint deletion/cancellation, velocity/burndown, realtime push,
 planning optimistic versions, or automatic write retries are included in this phase.
+
+## Phase 12 — project Analytics
+
+Open Projects, open a project's board, then choose **Analytics** in Project views.
+Board returns to the existing Kanban and sprint planning; Back to projects returns
+to the project list. All existing membership roles can read this view.
+
+The view provides task metric cards and status bars, a transparent health summary,
+active-sprint progress, completed-sprint effort/completion trends, and current team
+allocation. Every chart has visible text values; sprint/workload tables and named
+progress elements provide accessible equivalents. Charts use semantic theme tokens,
+responsive layouts and no motion or chart dependencies. Dark, Light and System
+continue through the existing appearance provider.
+
+Browser GET proxies (same suffixes as the backend) are:
+
+- `/api/organizations/{organizationId}/projects/{projectId}/analytics/overview`
+- `/api/organizations/{organizationId}/projects/{projectId}/analytics/sprints`
+- `/api/organizations/{organizationId}/projects/{projectId}/analytics/workload`
+
+They require verified Supabase sessions, forward JWTs server-side, validate UUIDs,
+reject extra query parameters and cross-scope/malformed aggregates, and allowlist
+response fields including nested members/sprints. Requests use a 10-second timeout,
+no redirects and no caching; responses are private/no-store. Private upstream error
+bodies are never forwarded. Loading replaces previous data; keyed scopes and aborted
+requests prevent stale organization/project results. Refresh/retry re-fetch actual
+resources. Expired sessions offer sign-in; unavailable scopes and network errors
+never become invented zeros or success states. No credentials enter the browser.
+
+Metric definitions match [backend documentation](../backend/README.md#phase-12--project-analytics-read-only):
+DONE / all tasks is completion (empty = 0%); overdue excludes DONE and uses the
+returned UTC date. Active allocation includes all unfinished statuses. Estimates
+show coverage and “No estimates” rather than zero when missing. Sprint velocity
+averages completed snapshot points from estimated sprints in the latest six, with
+zero-completed estimated sprints included. Scope at completion is explicitly labeled:
+original planned/start commitment, burndown, and historical estimate coverage were
+not recorded. Current task edits never rewrite completed snapshots. Health flags
+only overdue/unassigned outstanding work, with no arbitrary score. Allocation is
+alphabetical current assignment, not employee performance or historical attribution.
+
+Run `node --test --test-concurrency=1 tests/*.test.mjs`, `npm run lint`,
+`npx tsc --noEmit` and `npm run build`. Analytics tests cover DTO/proxy validation,
+tenant isolation, private errors/authentication, rendering, chart labels/tables,
+loading/empty/error/session states, retry, late results across org/project switches,
+theme tokens, mobile width and navigation back to the existing Kanban. Browser
+fixtures use isolated localhost data and never contact or mutate a real workspace.
+
+Manual QA (use an explicitly selected isolated development database with existing
+V1–V6 migrations; Phase 12 requires no new migration or configuration):
+
+1. Open an empty project: zero counts, no estimates, no active/completed sprints,
+   no assignments, and “No work to assess”.
+2. Create tasks in every status, estimates on only some, past/today/future/missing
+   due dates, and assigned/unassigned tasks. Compare counts and UTC date boundaries.
+3. Plan/start/complete sprints through the existing board. Compare snapshot tasks
+   and points before/after unfinished work moves; edit a remaining completed-sprint
+   task afterward and verify historical analytics stay fixed. Check an estimated
+   sprint with zero completed effort and a sprint without any estimates.
+4. Check current member allocation, estimate coverage, and unassigned open/total
+   counts. Other-project assignments must not appear. Confirm MEMBER read access;
+   wrong-tenant IDs must not reveal data.
+5. Navigate Board/Analytics/Projects, switch organizations/projects during loading,
+   refresh, retry failed requests and test an expired session. Check keyboard focus,
+   readable text/table equivalents, a narrow mobile viewport, and all three themes.

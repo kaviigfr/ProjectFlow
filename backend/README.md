@@ -563,3 +563,71 @@ never use hosted/shared production data for these checks. Run `./mvnw test` for
 sprint validation, role/tenant isolation, concurrent starts and the unique index,
 completion choices/destinations, atomic rollback, estimates, snapshots, collaboration
 preservation, and project deletion, alongside all existing regression tests.
+
+## Phase 12 — project analytics (read-only)
+
+Authenticated GET endpoints under
+`/api/v1/organizations/{organizationId}/projects/{projectId}/analytics`:
+
+- `/overview`: current task totals, status distribution, overdue/unassigned open
+  counts, estimate coverage, story points, and completion percentage.
+- `/sprints`: all-time completed count, live active-sprint progress, the latest six
+  completion snapshots (ascending completedAt/id), average velocity and sample size.
+- `/workload`: current project assignments grouped by member, completed/open counts,
+  remaining estimated points and coverage, plus unassigned totals/open counts.
+
+All existing organization roles can read projects in their organization. Each
+request checks membership before a project lookup scoped by both IDs; inaccessible
+organizations/projects return the existing generic 404 convention. Aggregations
+also filter both IDs, and workload joins current organization memberships. Responses
+expose only needed identifiers, member names and aggregates, never emails, comment
+content or tokens. GETs use read-only repeatable-read transactions, SQL aggregates
+and a fixed number of queries (no per-member queries). Success responses are
+`Cache-Control: no-store`. No write operations, migrations, new permissions, or
+external reporting services are introduced. Existing project/task indexes apply.
+
+Definitions:
+
+- DONE is completed; IN_PROGRESS and TODO are individual status counts. Distribution
+  includes BACKLOG and IN_REVIEW separately. Outstanding/active workload means all
+  non-DONE statuses. Completion is DONE / total * 100, rounded to two decimals;
+  empty projects return zero counts and 0%.
+- Overdue is non-DONE with due_date strictly before the current **UTC date**, returned
+  as `asOfDate`; today, future dates and missing dates are not overdue.
+- Current total effort sums known story_points across all project tasks. A missing
+  estimate is excluded, never inferred. `estimatedTasks` supplies coverage; total
+  points is null when no task is estimated. Workload similarly returns null remaining
+  points when no outstanding assigned task has an estimate, with
+  `estimatedActiveTasks` and `activeTasks` describing coverage.
+- Completed sprint results use only V6 persisted snapshots, captured before moving
+  unfinished tasks. Scope points are **scope at completion**, not the original plan
+  or start commitment, which was not recorded. Changes to tasks after completion
+  do not rewrite analytics history. Snapshot points are null when snapshot total
+  points is zero (no estimates); completed points can correctly be zero when scope
+  was estimated and none finished. Historical estimate coverage is unavailable.
+- Velocity is the arithmetic mean of **completed snapshot points** among estimated
+  sprints within the latest six completed sprints, rounded to two decimals. Estimated
+  sprints with zero completed points are included; sprints without estimates are
+  excluded. No qualifying sprint means null velocity and zero samples. Task
+  completion trends use each snapshot's completed / total tasks, including empty
+  sprints as 0%. All-time completed count is separate from this bounded window.
+- Workload includes current organization members with tasks assigned in this project,
+  ordered by name then UUID. No project-membership table exists. Completed tasks
+  remain attributed to their **current** assignee, not an inferred historical worker.
+  Unassigned includes completed tasks; unassignedOpenTasks excludes them.
+- UI health says “Needs attention” when overdue or unassigned outstanding work exists,
+  “No work to assess” for an empty project, otherwise “No current flags”. It is not
+  an employee score or schedule forecast.
+
+Limits: there is no original commitment/burndown reconstruction, historical member
+attribution, prediction, export, or cross-project reporting. Separate HTTP resources
+are refreshed together but do not share a cross-request database snapshot. Workload
+is unpaginated, consistent with existing project task/member lists; sprint history is
+bounded to six. Existing deletion/retention rules apply: deleting a project removes
+its tasks and sprint snapshots; analytics adds no extra retained copies.
+
+Validation: `./mvnw test` uses disposable PostgreSQL 17 Testcontainers by default,
+including all six existing migrations; do not supply a live/shared
+`test.database.url`. Analytics tests cover empty/missing data, UTC overdue boundaries,
+status/point/workload aggregates, completed snapshots and zero/missing velocity,
+recent-window limits, role access, authentication and cross-tenant/project isolation.
