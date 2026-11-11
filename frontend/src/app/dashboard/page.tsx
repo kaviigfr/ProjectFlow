@@ -7,7 +7,7 @@ import { DashboardLoading } from "@/components/dashboard-loading";
 
 export const metadata = { title: "Workspace | ProjectFlow" };
 
-async function ProtectedDashboard({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+async function ProtectedDashboard({ searchParams }: { searchParams: Promise<{ view?: string; organizationId?: string }> }) {
   const session = await verifiedSession();
   if (!session) redirect("/login");
   const [data, query] = await Promise.all([
@@ -18,9 +18,9 @@ async function ProtectedDashboard({ searchParams }: { searchParams: Promise<{ vi
   const metadataName: unknown = session.user.user_metadata?.full_name;
   return <DashboardShell data={data} email={session.user.email || "Signed-in account"}
     suggestedName={typeof metadataName === "string" ? metadataName.slice(0, 150) : ""}
-    expired={expired} view={query.view || "overview"} />;
+    expired={expired} view={query.view || "overview"} initialOrganizationId={query.organizationId} />;
 }
 
-export default function DashboardPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+export default function DashboardPage({ searchParams }: { searchParams: Promise<{ view?: string; organizationId?: string }> }) {
   return <Suspense fallback={<DashboardLoading />}><ProtectedDashboard searchParams={searchParams} /></Suspense>;
 }

@@ -4,8 +4,8 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { authenticate, type AuthState } from "@/app/auth/actions";
 
-export function AuthForm({ mode, configured, confirmationFailed = false }: {
-  mode: "login" | "register"; configured: boolean; confirmationFailed?: boolean;
+export function AuthForm({ mode, configured, confirmationFailed = false, continueInvitation = false }: {
+  mode: "login" | "register"; configured: boolean; confirmationFailed?: boolean; continueInvitation?: boolean;
 }) {
   const [state, action, pending] = useActionState(authenticate.bind(null, mode), {} as AuthState);
   const register = mode === "register";
@@ -17,6 +17,7 @@ export function AuthForm({ mode, configured, confirmationFailed = false }: {
       {!configured && <p role="alert" className="notice mb-5">Authentication is not configured yet. Set the frontend environment variables to continue.</p>}
       {confirmationFailed && <p role="alert" className="notice mb-5">This confirmation link could not start a session. It may have expired or been opened in another browser. Try signing in if your email is confirmed.</p>}
       <form action={action} className="space-y-5" aria-busy={pending}>
+        <input type="hidden" name="next" value={continueInvitation ? "invitation" : ""} />
         <fieldset disabled={pending || !configured} className="space-y-5 disabled:opacity-70">
           <legend className="sr-only">{register ? "Account details" : "Sign in details"}</legend>
           {register && <div><label htmlFor="fullName">Full name</label><input id="fullName" name="fullName" autoComplete="name" placeholder="Your full name" required minLength={2} maxLength={150} /></div>}
@@ -31,7 +32,7 @@ export function AuthForm({ mode, configured, confirmationFailed = false }: {
         </div>
       </form>
       {register && <p className="mt-5 text-sm leading-relaxed auth-muted">If email confirmation is enabled, check your inbox before signing in. If it is disabled, you will go straight to your dashboard.</p>}
-      <p className="mt-8 text-center text-sm auth-muted">{register ? "Already have an account?" : "New to ProjectFlow?"} <Link className="text-link" href={register ? "/login" : "/register"}>{register ? "Sign in" : "Create an account"}</Link></p>
+      <p className="mt-8 text-center text-sm auth-muted">{register ? "Already have an account?" : "New to ProjectFlow?"} <Link className="text-link" href={`${register ? "/login" : "/register"}${continueInvitation ? "?next=invitation" : ""}`}>{register ? "Sign in" : "Create an account"}</Link></p>
     </>
   );
 }

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
+import { invitationDestination } from "@/lib/invitation-flow";
 import { logAuthFailure, loginErrorMessage } from "@/lib/auth-errors";
 
 export type AuthState = { error?: string; message?: string };
@@ -41,7 +42,7 @@ export async function authenticate(mode: "login" | "register", _state: AuthState
         email, password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: new URL("/auth/callback", siteUrl).toString(),
+          emailRedirectTo: new URL(form.get("next") === "invitation" ? "/auth/callback?next=invitation" : "/auth/callback", siteUrl).toString(),
         },
       });
       if (error) {
@@ -57,7 +58,7 @@ export async function authenticate(mode: "login" | "register", _state: AuthState
     return unavailable;
   }
   revalidatePath("/", "layout");
-  redirect("/dashboard");
+  redirect(invitationDestination(form.get("next")));
 }
 
 export async function logout(): Promise<AuthState> {

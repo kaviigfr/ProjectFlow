@@ -8,6 +8,7 @@ import { DashboardIcon as Icon } from "./dashboard-icon";
 import { LogoutButton } from "./logout-button";
 import { CreateProfileButton } from "./create-profile-button";
 import { CreateOrganizationButton } from "./create-organization-button";
+import { TeamPanel } from "./team-panel";
 import { AppearanceSetting } from "./appearance-setting";
 import { ProjectsPanel } from "./projects-panel";
 
@@ -23,11 +24,11 @@ const descriptions: Record<string, string> = {
   team: "Good work happens together. A member directory and team invitations are coming in a future phase.",
 };
 
-type Props = { data: DashboardData; email: string; suggestedName: string; expired: boolean; view: string };
-export function DashboardShell({ data, email, suggestedName, expired, view }: Props) {
+type Props = { data: DashboardData; email: string; suggestedName: string; expired: boolean; view: string; initialOrganizationId?: string };
+export function DashboardShell({ data, email, suggestedName, expired, view, initialOrganizationId = "" }: Props) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialOrganizationId);
   const [projectsVersion, setProjectsVersion] = useState(0);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const switcherId = useId();
@@ -53,7 +54,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
     {navigation.map(item => <Link key={item.id} href={`/dashboard?view=${item.id}`}
       aria-current={current.id === item.id ? "page" : undefined}
       onClick={() => { if (mobileMenu.current) mobileMenu.current.open = false; }}>
-      <Icon name={item.icon} /><span>{item.label}</span>{["tasks", "team"].includes(item.id) && <span className="nav-dot" title="Coming soon" />}
+      <Icon name={item.icon} /><span>{item.label}</span>{["tasks"].includes(item.id) && <span className="nav-dot" title="Coming soon" />}
     </Link>)}
   </nav>;
   const onboarding = !expired && <>
@@ -111,10 +112,10 @@ export function DashboardShell({ data, email, suggestedName, expired, view }: Pr
               <Link href="/dashboard?view=settings" className="quiet-link">Workspace settings <Icon name="arrow" size={15} /></Link>
             </section></div>
             <section className="dashboard-card focus-card"><div className="focus-icon"><Icon name="tasks" size={23} /></div><div><h2>A calmer way to focus.</h2><p>Assigned tasks and personal priorities will have a home here.</p></div><span className="coming-badge">Coming soon</span></section>
-          </> : current.id === "projects" ? (selected ? <ProjectsPanel key={`${selected.id}-${projectsVersion}`} organization={selected} currentUserId={profile?.id || null} /> : <section className="dashboard-card feature-placeholder"><div className="empty-icon"><Icon name="projects" size={32} /></div><h2>{data.organizations.status === "error" ? "Workspace unavailable" : "Choose a home for your projects."}</h2><p>{data.organizations.status === "error" ? "Refresh your workspace to try again." : "Create an organization using the setup form above. Your projects will live inside it."}</p></section>) : current.id === "settings" ? <div className="settings-grid"><AppearanceSetting />
+          </> : current.id === "projects" ? (selected ? <ProjectsPanel key={`${selected.id}-${projectsVersion}`} organization={selected} currentUserId={profile?.id || null} /> : <section className="dashboard-card feature-placeholder"><div className="empty-icon"><Icon name="projects" size={32} /></div><h2>{data.organizations.status === "error" ? "Workspace unavailable" : "Choose a home for your projects."}</h2><p>{data.organizations.status === "error" ? "Refresh your workspace to try again." : "Create an organization using the setup form above. Your projects will live inside it."}</p></section>) : current.id === "team" ? (selected ? <TeamPanel key={selected.id} organization={selected} currentUserId={profile?.id || null} /> : <section className="dashboard-card"><h2>Choose a workspace</h2><p className="muted-copy">Create or join an organization to see your team.</p></section>) : current.id === "settings" ? <div className="settings-grid"><AppearanceSetting />
             <section className="dashboard-card"><span className="section-overline">PERSONAL</span><h2>Your profile</h2><dl className="settings-facts"><div><dt>Full name</dt><dd>{profile?.fullName || (data.profile.status === "missing" ? "Not created yet" : "Unavailable")}</dd></div><div><dt>Email</dt><dd>{email}</dd></div></dl><p className="muted-copy">Profile editing is coming in a future phase.</p></section>
             {profile && data.organizations.status === "ready" && organizations.length > 0 && <CreateOrganizationButton />}
-            <section className="dashboard-card"><span className="section-overline">WORKSPACE</span><h2>Built on membership</h2><p className="muted-copy">Only organizations you belong to appear in your workspace list. Member management and invitations are coming soon.</p></section>
+            <section className="dashboard-card"><span className="section-overline">WORKSPACE</span><h2>Built on membership</h2><p className="muted-copy">Only organizations you belong to appear in your workspace list. Manage members and invitations from Team.</p></section>
           </div> : <section className="dashboard-card feature-placeholder"><span className="coming-badge">Coming soon</span><div className="empty-icon"><Icon name={current.icon} size={32} /></div><h2>{current.id === "projects" ? "Give your ideas a place to grow." : current.id === "tasks" ? "Your next step, in focus." : "A space for your people."}</h2><p>{descriptions[current.id]}</p><Link className="dashboard-button subtle" href="/dashboard">Back to overview <Icon name="arrow" size={16} /></Link></section>}
         </>}
         <footer className="dashboard-footer"><span>ProjectFlow <span aria-hidden="true">/</span> A little more clarity.</span><span>A space for what comes next.</span></footer>

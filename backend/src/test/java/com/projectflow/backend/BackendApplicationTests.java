@@ -71,6 +71,8 @@ class BackendApplicationTests {
     com.projectflow.backend.task.TaskService tasks;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.task.TaskRepository taskRepository;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.team.TeamService team;
     @Autowired MockMvc mvc;
 
     private String token(RSAKey key, String issuer, String audience, String subject,

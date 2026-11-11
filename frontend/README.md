@@ -358,3 +358,81 @@ Validation: `node --test tests/*.test.mjs`, `npm run lint`, `npm run build`, and
 `npx tsc --noEmit`. Appearance tests cover pre-paint preference resolution, invalid
 or blocked storage, persistence, explicit overrides, live OS changes, tab sync,
 keyboard controls, dialog styling, and representative small-text contrast.
+
+## Phase 9: Team and invitation acceptance
+
+**Team** now shows real workspace members. OWNER/ADMIN can see invitation history
+and pending status; MEMBER sees the member directory. OWNERs can invite MEMBER or
+ADMIN, change existing member roles (including granting ownership), revoke invites,
+and remove members. ADMINs can invite/revoke MEMBER invitations and remove MEMBERs
+only. All role changes, removals, and revocations require an explicit confirmation
+dialog. The last-owner rule remains enforced transactionally by the backend.
+Workspace changes remount Team and abort/ignore old reads and mutation results.
+Existing Dark, Light, System, focus, reduced-motion, and responsive behavior remain.
+
+New server-side routes:
+
+- `GET/POST /api/organizations/{org}/invitations`
+- `DELETE /api/organizations/{org}/invitations/{id}`
+- `PATCH/DELETE /api/organizations/{org}/members/{userId}`
+- `POST/GET /api/invitations/context` (secure capture and allowlisted session state)
+- `POST /api/invitations/accept` (verified session + token from HttpOnly cookie)
+
+The existing members GET is reused. Proxies enforce UUID paths, same-origin writes,
+allowlisted input/output, verified SSR sessions, server-only JWTs, no-store, no
+redirects, timeouts, and fixed safe error messages. MEMBER browsers never request
+invitation history. Backend authorization is the source of truth on every write.
+
+Email links use `/invitations/accept#token=...`. A fixed inline script removes the
+fragment with `history.replaceState` before hydration, then POSTs the token to the
+same-origin context endpoint. It is stored in a one-hour HttpOnly, SameSite=Lax
+cookie (Secure in production), never in localStorage, query strings, analytics,
+React props, or logs. Fragment tokens are not sent in document requests or Referer
+headers; the page also sets `no-referrer`. The capture promise contains no token
+value. An invalid fragment fails closed rather than reusing a previous invitation.
+Login/registration continuation accepts only `next=invitation`, mapping to the fixed
+local acceptance path; other values go to the existing dashboard destination.
+Configure Supabase's allowed redirect URLs to include
+`<NEXT_PUBLIC_SITE_URL>/auth/callback?next=invitation`, alongside the existing callback.
+Use the same browser for confirmation; if continuation expires or confirmation
+happens on another device, reopen the original invitation link.
+
+Acceptance is an explicit button, never a GET side effect. It requires the invited,
+verified email and ignores client identity/role input. Missing application profiles
+offer an explicit full-name setup step using the existing profile endpoint. Success
+opens Team in the newly joined organization; organization selection still checks
+current membership. Wrong-email, expired/revoked, used, already-member, missing-link,
+unauthorized, delivery-failure, and network states have safe guidance. Ambiguous
+writes are never automatically retried. Signing in with a different account may
+require signing out from the dashboard first.
+
+Before manual testing, configure backend delivery (see `backend/README.md`). Default
+delivery is disabled. For local testing use the backend `dev` profile, development
+delivery mode, a loopback site URL, and `npm run dev`. The Team create response shows
+a clearly labeled secret development link once; share it privately with the invited
+person. Production builds strip development links. Actual email delivery requires
+an HTTPS mail-adapter webhook and secret configured only in the backend.
+
+Manual checks (development/test workspace only):
+
+1. As OWNER, invite the email of a test account as MEMBER. Check the pending row,
+   Cancel a revoke dialog (no write), and copy the development link privately.
+2. Open the link in a separate browser profile. Confirm its fragment disappears,
+   sign in/register with that email, verify the email, return to acceptance, and
+   click Accept. Set up a full name if prompted. Team opens in the joined workspace.
+3. Reopen the link: it reports already used. Test a wrong email and an unverified
+   test account; neither can join. Revoke another link and verify it cannot join.
+4. Invite as ADMIN as OWNER; verify an ADMIN cannot invite ADMIN, promote members,
+   or remove another ADMIN/OWNER. MEMBERs cannot see invitations or write controls.
+5. Cancel and confirm a member role change/removal. Verify task unassignment after
+   removal and access denial from the removed account. Verify last-owner protection;
+   promote another OWNER before demoting/removing an existing one.
+6. Switch workspaces during loading. Check mobile layout, keyboard controls,
+   dialogs/Escape/focus restoration, and Settings Dark/Light/System.
+
+Run `node --test tests/*.test.mjs`, `npm run lint`, `npm run build`, and
+`npx tsc --noEmit`. New tests cover proxy scope/allowlists/CSRF, fragment stripping,
+server-only acceptance token forwarding, fixed redirects, error states, Team
+permissions and confirmations, acceptance/profile setup, theme inheritance, mobile
+layout, and organization resets. Browser fixtures stub every write and never call
+live Supabase or backend services.

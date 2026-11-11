@@ -259,3 +259,101 @@ exercise roles, status moves, nullable fields, identity/scope isolation, invalid
 assignees and fields, membership-list access, membership removal, cascade deletion,
 database constraints, and the reassignment race. Existing JWT, organization, and
 project tests remain in the suite. Tests never create live tasks.
+
+## Phase 9: secure team invitations and membership
+
+V4 (`V4__organization_invitations.sql`) is forward-only; V1–V3 are unchanged. It
+adds `projectflow.organization_invitations`: UUID ID, organization FK, normalized
+email, ADMIN/MEMBER role, SHA-256 token hash, creator/timestamps, seven-day expiry,
+acceptance identity/time, and revocation time. Checks constrain email, roles, hash,
+and mutually exclusive accepted/revoked states. A partial unique index allows one
+open invitation per organization/email; expired open rows are revoked when replaced.
+Organization deletion cascades invitations. Tokens contain 32 cryptographically
+random bytes encoded as 43 URL-safe characters; only their hashes reach SQL.
+
+All endpoints below require the existing verified bearer JWT. Scope and caller
+identity come from path and JWT, never client identity/ownership fields.
+
+| Method | Path under `/api/v1` | Behavior |
+| --- | --- | --- |
+| GET | `/organizations/{org}/members` | Existing member directory: current members only; ID, fullName, role; no email/auth metadata |
+| POST | `/organizations/{org}/invitations` | `{ "email": "person@example.com", "role": "MEMBER" }`; 201 `{ invitation, developmentLink }` |
+| GET | `/organizations/{org}/invitations` | OWNER/ADMIN only; metadata/history, never tokens/hashes/creator/acceptor identity |
+| DELETE | `/organizations/{org}/invitations/{id}` | Revoke; 204; already revoked is idempotent, accepted is 409 |
+| PATCH | `/organizations/{org}/members/{userId}` | `{ "role": "OWNER|ADMIN|MEMBER" }`; OWNER only; 200 minimal member |
+| DELETE | `/organizations/{org}/members/{userId}` | Remove; 204; assigned tasks become unassigned through V3 FK |
+| POST | `/invitations/accept` | `{ "token": "<secret>" }`; authenticated recipient only; 200 `{ organizationId }` |
+
+OWNERs may invite ADMIN or MEMBER and manage all roles. Ownership is granted only
+by promoting an existing member, never through an invitation. ADMINs may invite
+MEMBER, revoke MEMBER invitations, and remove MEMBERs; they cannot assign roles or
+manage OWNER/ADMIN membership. MEMBERs have directory access only. The final OWNER
+cannot be demoted or removed, including by themselves. Team writes lock the
+organization row `FOR NO KEY UPDATE`, then recheck actor permissions; invitation
+acceptance also locks the invitation row. Concurrent acceptance yields one success
+and one used response, and concurrent owner changes preserve an OWNER. The lock
+mode allows existing task/project FK key-share locks to proceed.
+
+Acceptance looks up the JWT subject in authoritative Supabase `auth.users`, checks
+`lower(email)` against the invitation and requires non-null `email_confirmed_at`.
+JWT email/user_metadata flags and supplied IDs/roles are ignored. The DB account
+needs SELECT access to `auth.users(id, email, email_confirmed_at)` in addition to
+existing application permissions; no Auth table writes or schema changes are
+needed. Application profiles remain explicit: missing profiles return
+`PROFILE_NOT_FOUND`; the acceptance UI offers profile setup before retrying.
+Existing membership returns `ALREADY_MEMBER` without changing the role or consuming
+the invite. Invitations whose creator no longer has sufficient authority cannot
+be accepted. This includes ADMIN invitations from a creator demoted from OWNER.
+
+Errors are fixed codes/messages: 400 `INVALID_INPUT`; 403 `TEAM_FORBIDDEN` or
+`INVITATION_EMAIL_MISMATCH`; 404 hidden organization/member/invitation or missing
+profile; 409 `LAST_OWNER`, `INVITATION_PENDING`, `INVITATION_USED`, `ALREADY_MEMBER`;
+410 `INVITATION_UNAVAILABLE` for expired/revoked/lost-authority links. Wrong-email
+callers cannot inspect invitation state. Unexpected constraints retain generic 409.
+
+### Delivery configuration
+
+Delivery defaults to **disabled**. Creation returns 503
+`INVITATION_DELIVERY_UNAVAILABLE` and the transaction rolls back. No token is logged.
+
+For local development only, start the backend with:
+
+```sh
+SPRING_PROFILES_ACTIVE=dev \
+INVITATION_DELIVERY_MODE=development \
+INVITATION_SITE_URL=http://localhost:3000 \
+./mvnw spring-boot:run
+```
+
+Select an explicitly chosen **development database** via the existing DB variables.
+Development links require the `dev` profile, neither `prod` nor `production`, and
+a loopback site origin. Only this mode returns a one-time `developmentLink` in the
+create response; list responses never contain it. The frontend shows links only
+under `npm run dev`, labeled **Development only · No email sent**. Production
+frontend proxies strip this field regardless of backend response.
+
+For production configure:
+
+- `INVITATION_DELIVERY_MODE=webhook`
+- `INVITATION_SITE_URL=https://your-app.example` (must match frontend site origin)
+- `INVITATION_WEBHOOK_URL=https://your-private-mail-adapter.example/send`
+- `INVITATION_WEBHOOK_SECRET=<secret from your secret manager>`
+
+`InvitationDelivery` is the replaceable service boundary. The provided adapter
+POSTs JSON `{ to, subject, invitationUrl }` to the operator-configured HTTPS webhook
+with `Authorization: Bearer <secret>`, no redirects, and an eight-second timeout.
+Your adapter must authenticate that request, send the actual email, and return 2xx
+only after accepting delivery. The URL uses `/invitations/accept#token=...`.
+Production responses contain `developmentLink: null`. No provider credentials are
+hardcoded or sent to the browser. Keep proxy/provider request-body logging and
+analytics disabled for this flow, and never enable bearer-token/HTTP-wire logging.
+Application Web/JDBC diagnostics default to INFO to avoid recording request bodies.
+A timeout can mean delivery was accepted externally although the DB transaction
+rolled back; that link will be invalid, and a manager can create a fresh invitation.
+There is no automatic send retry, resend API, or plaintext-token outbox.
+
+Tests run with `./mvnw test` using disposable PostgreSQL 17 containers, including
+V4, hashing, permissions/tenant isolation, verified email (not JWT metadata),
+expiry/revocation/single-use, duplicate membership, acceptance concurrency,
+concurrent owner demotions, lost inviter authority, delivery rollback, and task
+unassignment. They do not migrate or mutate your configured live database.
