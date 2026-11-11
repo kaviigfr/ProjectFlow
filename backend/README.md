@@ -183,3 +183,79 @@ never derived from `createdBy` or accepted from a request body. This additive
 response field lets the Projects UI display accurate write controls. Project
 endpoints continue to enforce current membership and roles independently on every
 request. No migration or new endpoint is needed for this response addition.
+
+## Phase 7: project tasks and assignment
+
+V3 adds `projectflow.tasks` and a composite unique key on project `(id,
+organization_id)` for the task scope foreign key. V1/V2 are unchanged. Tasks have
+UUID IDs, organization/project scope, title, nullable description, status, priority,
+nullable due date/assignee, JWT-derived creator, and timestamps. Project deletion
+cascades tasks. A composite assignee foreign key references the organization's
+membership; removing that membership sets `assignee_id` to null. Indexes support
+project lists and assignee/creator lookups. No live database is used by tests.
+
+Base: `/api/v1/organizations/{organizationId}/projects/{projectId}/tasks`.
+
+| Method | Path | Permission / response |
+| --- | --- | --- |
+| POST | base | OWNER/ADMIN; 201 task and Location |
+| GET | base | Any organization member; 200 array ordered by createdAt/id |
+| GET | base + `/{taskId}` | Any organization member; 200 task |
+| PATCH | base + `/{taskId}` | OWNER/ADMIN: any editable fields. MEMBER: **only** status, and **only** while assigned to that task. Returns 200 task. |
+
+Create JSON:
+
+```json
+{
+  "title": "Review the homepage",
+  "description": "Check layout and keyboard navigation.",
+  "status": "TODO",
+  "priority": "HIGH",
+  "dueDate": "2027-01-15",
+  "assigneeId": null
+}
+```
+
+Only `title` is required on create. Title must be nonblank, <=150 characters before
+trimming, and is stored trimmed. Description is optional, nullable, <=5,000
+characters, and stored as supplied. Status defaults to `BACKLOG`; valid values are
+`BACKLOG`, `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE`. Priority defaults to `MEDIUM`;
+valid values are `LOW`, `MEDIUM`, `HIGH`, `URGENT`. Explicit null status/priority is
+invalid. Due date is an optional calendar date in `YYYY-MM-DD` (years 0001–9999),
+without timezone; past dates are allowed. Assignee is a nullable canonical UUID
+belonging to the **current organization**, validated against current memberships.
+
+PATCH requires at least one editable field. Omitted fields are preserved. Explicit
+null clears description, dueDate, or assigneeId. Title, status, and priority cannot
+be null. Example MEMBER move: `{ "status": "IN_REVIEW" }`. A MEMBER request with
+any additional field is rejected even if the value is unchanged. Any transition
+between the five statuses is permitted in this MVP; there is no transition graph.
+
+Task responses contain `id`, `organizationId`, `projectId`, `title`, `description`,
+`status`, `priority`, `dueDate`, `assigneeId`, `createdBy`, `createdAt`, `updatedAt`.
+Creator/scope/IDs/timestamps/roles are never accepted in request bodies. Names and
+assignment display data come from real profiles, not JWT metadata or guessed users.
+
+A minimal read-only `GET /api/v1/organizations/{organizationId}/members` returns
+`[{ "id": "<application-user-uuid>", "fullName": "...", "role": "MEMBER" }]`.
+Only current members of that organization may read it. Email addresses, auth data,
+and membership IDs are not included. No membership mutation/invitation API is added.
+
+Non-members receive 404 `ORGANIZATION_NOT_FOUND`; mismatched/unknown projects and
+tasks receive 404 `PROJECT_NOT_FOUND` / `TASK_NOT_FOUND`. Forbidden task writes are
+403 `TASK_WRITE_FORBIDDEN`. Invalid inputs use 400 `INVALID_INPUT`; a non-member
+assignee uses 400 `INVALID_ASSIGNEE` with no user-existence details. Missing/invalid
+JWTs retain 401. Integrity violations use the existing generic 409 `DATA_CONFLICT`.
+
+All task reads check organization and project scope. Mutations use transactions,
+shared membership locks, and a task row lock before assignment-based authorization.
+This prevents a MEMBER status update from racing reassignment. Assignee validation
+also locks the target membership until commit. SQL updates apply only supplied
+fields. Concurrent writes to the same field use last successful write; optimistic
+versions, realtime events, pagination, and task deletion are deferred.
+
+Run the full suite with `./mvnw test` using PostgreSQL 17 Testcontainers. Task tests
+exercise roles, status moves, nullable fields, identity/scope isolation, invalid
+assignees and fields, membership-list access, membership removal, cascade deletion,
+database constraints, and the reassignment race. Existing JWT, organization, and
+project tests remain in the suite. Tests never create live tasks.

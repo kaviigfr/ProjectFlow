@@ -29,6 +29,13 @@ public class OrganizationRepository {
                 WHERE m.user_id = ? ORDER BY o.created_at, o.id
                 """, (rs, row) -> OrganizationSummary.from(MAPPER.mapRow(rs, row), rs.getString("membership_role")), user);
     }
+    public List<OrganizationMember> members(UUID organization) {
+        return jdbc.query("""
+                SELECT u.id, u.full_name, m.role FROM projectflow.organization_memberships m
+                JOIN projectflow.app_users u ON u.id = m.user_id
+                WHERE m.organization_id = ? ORDER BY u.full_name, u.id
+                """, (rs, row) -> new OrganizationMember(rs.getObject("id", UUID.class), rs.getString("full_name"), rs.getString("role")), organization);
+    }
     public Optional<Organization> findForMember(UUID organization, UUID user) {
         return jdbc.query("""
                 SELECT o.* FROM projectflow.organizations o

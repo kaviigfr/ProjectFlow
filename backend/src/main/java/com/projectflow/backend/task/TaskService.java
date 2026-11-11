@@ -1,0 +1,53 @@
+package com.projectflow.backend.task;
+
+import java.util.*;
+import com.projectflow.backend.api.ApiException;
+import com.projectflow.backend.project.ProjectRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class TaskService {
+    private final TaskRepository tasks;
+    private final ProjectRepository projects;
+    public TaskService(TaskRepository tasks, ProjectRepository projects) { this.tasks = tasks; this.projects = projects; }
+    private ApiException missing(String kind) { return new ApiException(HttpStatus.NOT_FOUND, kind + "_NOT_FOUND", "Resource not found."); }
+    private ApiException forbidden() { return new ApiException(HttpStatus.FORBIDDEN, "TASK_WRITE_FORBIDDEN", "You do not have permission to change this task."); }
+    private boolean manager(String role) { return Set.of("OWNER", "ADMIN").contains(role); }
+    private String scope(UUID organization, UUID project, UUID user, boolean lock) {
+        String role = projects.membershipRole(organization, user, lock).orElseThrow(() -> missing("ORGANIZATION"));
+        projects.find(organization, project).orElseThrow(() -> missing("PROJECT"));
+        return role;
+    }
+    private void assignee(UUID organization, TaskRequest request) {
+        if (request.assigneeId() != null && projects.membershipRole(organization, request.assigneeId(), true).isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ASSIGNEE", "Assignee must be a current organization member.");
+        }
+    }
+    @Transactional
+    public Task create(UUID organization, UUID project, UUID user, TaskRequest request) {
+        if (!manager(scope(organization, project, user, true))) throw forbidden();
+        if (request.title() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "A task title is required.");
+        assignee(organization, request);
+        return tasks.create(organization, project, user, request);
+    }
+    @Transactional(readOnly = true)
+    public List<Task> list(UUID organization, UUID project, UUID user) {
+        scope(organization, project, user, false); return tasks.list(organization, project);
+    }
+    @Transactional(readOnly = true)
+    public Task get(UUID organization, UUID project, UUID task, UUID user) {
+        scope(organization, project, user, false);
+        return tasks.find(organization, project, task, false).orElseThrow(() -> missing("TASK"));
+    }
+    @Transactional
+    public Task update(UUID organization, UUID project, UUID task, UUID user, TaskRequest request) {
+        String role = scope(organization, project, user, true);
+        // Lock before evaluating assignment so a concurrent reassignment cannot race MEMBER authorization.
+        Task existing = tasks.find(organization, project, task, true).orElseThrow(() -> missing("TASK"));
+        if (!manager(role) && !(user.equals(existing.assigneeId()) && request.provided().equals(Set.of("status")))) throw forbidden();
+        assignee(organization, request);
+        return tasks.update(organization, project, task, request);
+    }
+}

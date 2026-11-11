@@ -257,3 +257,73 @@ Signed-in browser layout/focus and live role scenarios still require manual QA.
 No live creation requests are executed during checks; previewing empty workspaces
 needs no project writes. Team, tasks, Kanban, deletion, search, and pagination remain
 outside this phase.
+
+## Phase 7: project task boards
+
+Project rows now open a real Kanban board. **Project details** keeps the existing
+project details/edit dialog accessible, and **All projects** returns to the list.
+The board has Backlog, To Do, In Progress, In Review, and Done columns, with counts
+from loaded tasks only. Card titles open task details. Managers can create/edit
+all fields; assigned MEMBER users can save status only. Others have read-only
+controls. The backend remains the authorization source on every request.
+
+Managers see **New Task** with title, description, status (Backlog by default),
+priority (Medium by default), optional due date, and optional assignee. The selector
+loads actual application members from the new read-only organization endpoint.
+If that read fails, assignment controls are disabled; existing assignments are
+preserved, and new tasks can remain unassigned. No sample people or tasks are used.
+Task/project/workspace IDs and creator IDs are never sent as ownership fields.
+
+Each movable card has a native status select for keyboard/touch use. Desktop drag
+and drop is also supported; payloads are checked against the current organization
+and project before submitting. Both paths PATCH `{ "status": "..." }`. Cards move
+only after a valid scoped server response. Failed saves show safe errors and retain
+the previous state; writes are never automatically retried. Native dialogs retain
+the Strict Mode close-event fix, focus handling, Cancel/Close, and saving guards.
+
+New server-side routes (all use the verified Supabase server session):
+
+- `GET /api/organizations/{organizationId}/members`
+- `GET/POST /api/organizations/{organizationId}/projects/{projectId}/tasks`
+- `GET/PATCH /api/organizations/{organizationId}/projects/{projectId}/tasks/{taskId}`
+
+Proxies validate URL IDs, allowlist body/response fields, enforce mutation origin
+checks, disable caching/redirects, and apply a 10-second upstream timeout. JWTs
+remain server-side and are never put in client props or logs. Nullable description,
+due date, and assignee clearing uses explicit null; omitted fields are preserved.
+Member forms submit status only. Board components are keyed by organization/project,
+abort old reads, and ignore old responses after unmount. Refresh performs reads only.
+
+Manual verification (use a development/test workspace for write tests):
+
+1. Start the backend with Phase 7 code and an explicitly chosen development DB.
+   Normal Flyway startup applies V3; the automated tests use disposable databases
+   and do not start or migrate the live backend.
+2. Run `npm run dev` in `frontend`, sign in, and open
+   `http://localhost:3000/dashboard?view=projects`.
+3. Select an organization and click a real project row. Confirm five columns,
+   loading/empty states, and the real project/workspace names.
+4. As OWNER/ADMIN, open **New Task**, test Cancel, then explicitly submit a task
+   with a title, priority, due date, and a real member selected (if available).
+5. Open its card; edit fields, clear description/date/assignee, and save. Refresh
+   the board and confirm persistence. No task writes happen until explicit actions.
+6. Move a task using its status select, then drag a card to another column on
+   desktop. Refresh to confirm persistence.
+7. If a MEMBER test account already exists in your organization, assign it a task
+   and sign in as that account. Only assigned tasks' statuses can change; other
+   fields and task creation must be read-only. Invitations are not implemented.
+8. Switch organizations/projects during reads; old tasks and open dialogs must
+   disappear. Stop the API or expire the session to check safe retry/sign-in states.
+9. At mobile widths, horizontally scroll the board and use status selects. Check
+   keyboard navigation, Escape/Cancel/Close, and focus restoration.
+
+Run `node --test tests/*.test.mjs`, `npm run lint`, `npm run build`, then
+`npx tsc --noEmit`. Browser tests use an isolated Chrome profile (set `CHROME_PATH`
+if not auto-detected); they stub all task requests in memory, including writes.
+They never contact Supabase or the real backend. Chrome tests are skipped if no
+browser is available. Proxy/model tests and PostgreSQL integration tests exercise
+permissions and scope independently of the browser fixtures.
+
+MVP limits: no realtime synchronization, manual card ordering, task deletion,
+pagination, global My Tasks view, notifications, invitations, or billing. Dark,
+Light, and System theme support is a future requirement, not implemented here.

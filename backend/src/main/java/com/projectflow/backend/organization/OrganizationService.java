@@ -25,6 +25,11 @@ public class OrganizationService {
     @Transactional(readOnly = true)
     public List<OrganizationSummary> list(UUID user) { return organizations.list(user); }
     @Transactional(readOnly = true)
+    public List<OrganizationMember> members(UUID organization, UUID user) {
+        get(organization, user);
+        return organizations.members(organization);
+    }
+    @Transactional(readOnly = true)
     public Organization get(UUID id, UUID user) {
         return organizations.findForMember(id, user).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "ORGANIZATION_NOT_FOUND", "Organization not found."));

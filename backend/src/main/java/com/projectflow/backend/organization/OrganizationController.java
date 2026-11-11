@@ -23,6 +23,10 @@ public class OrganizationController {
     public List<OrganizationSummary> list(@AuthenticationPrincipal Jwt jwt) {
         return organizations.list(UUID.fromString(jwt.getSubject()));
     }
+    @GetMapping("/{organizationId}/members")
+    public List<OrganizationMember> members(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId) {
+        return organizations.members(organizationId, UUID.fromString(jwt.getSubject()));
+    }
     @GetMapping("/{organizationId}")
     public Organization get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId) {
         return organizations.get(organizationId, UUID.fromString(jwt.getSubject()));
