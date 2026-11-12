@@ -1,3 +1,4 @@
+import { collectionPage } from "./fixtures/collection-pages.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildProjectPatch, canManageProjects, parseProject, PROJECT_STATUSES, validateProjectInput } from "../src/lib/projects.ts";
@@ -19,7 +20,7 @@ function setup(overrides = {}) {
   const calls = [];
   const dependencies = { siteUrl: "http://localhost:3000", apiUrl: "http://localhost:8080/",
     verifiedSession: async () => ({ user: { id: userId }, accessToken: secret }),
-    fetch: async (...args) => { calls.push(args); return Response.json([project]); }, ...overrides,
+    fetch: async (...args) => { calls.push(args); return Response.json(collectionPage([project])); }, ...overrides,
   };
   return { dependencies, calls };
 }
@@ -52,10 +53,10 @@ test("PATCH includes only changed fields and clears description with null", () =
   assert.deepEqual(validateProjectInput({ description: "" }, "patch"), { description: "" });
 });
 test("GET forwards verified server-side token, scopes URL and strips extra fields", async () => {
-  const { dependencies, calls } = setup({ fetch: async (...args) => { calls.push(args); return Response.json([{ ...project, accessToken: secret }], { headers: { "set-cookie": secret } }); } });
+  const { dependencies, calls } = setup({ fetch: async (...args) => { calls.push(args); return Response.json(collectionPage([{ ...project, accessToken: secret }]), { headers: { "set-cookie": secret } }); } });
   const response = await proxyProjects(request(), { organizationId }, dependencies);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), [project]);
+  assert.deepEqual(await response.json(), collectionPage([project]));
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const [url, options] = calls[0];
@@ -135,8 +136,8 @@ test("POST validates creator identity; PATCH may preserve a different creator", 
   assert.equal((await proxyProjects(request("PATCH", { status: "ACTIVE" }), { organizationId, projectId }, edit)).status, 200);
 });
 test("empty lists are real empty states; malformed JSON and network failures are sanitized", async () => {
-  const { dependencies } = setup({ fetch: async () => Response.json([]) });
-  assert.deepEqual(await (await proxyProjects(request(), { organizationId }, dependencies)).json(), []);
+  const { dependencies } = setup({ fetch: async () => Response.json(collectionPage([])) });
+  assert.deepEqual(await (await proxyProjects(request(), { organizationId }, dependencies)).json(), collectionPage([]));
   let attempts = 0;
   const { dependencies: failing } = setup({ fetch: async () => { attempts++; throw new Error(secret); } });
   const response = await proxyProjects(request("POST", { name: "Valid" }), { organizationId }, failing);

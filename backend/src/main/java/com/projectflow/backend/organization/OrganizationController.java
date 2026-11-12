@@ -1,5 +1,8 @@
 package com.projectflow.backend.organization;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.util.MultiValueMap;
+
 import java.net.URI;
 import java.util.*;
 import jakarta.validation.Valid;
@@ -20,16 +23,20 @@ public class OrganizationController {
         return ResponseEntity.created(URI.create("/api/v1/organizations/" + organization.id())).body(organization);
     }
     @GetMapping
-    public List<OrganizationSummary> list(@AuthenticationPrincipal Jwt jwt) {
-        return organizations.list(UUID.fromString(jwt.getSubject()));
+    public CollectionPage<OrganizationSummary> list(@AuthenticationPrincipal Jwt jwt, @RequestParam MultiValueMap<String,String> query) {
+        return organizations.list(UUID.fromString(jwt.getSubject()),CollectionRequest.parse(query,false));
     }
     @GetMapping("/{organizationId}/members")
-    public List<OrganizationMember> members(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId) {
-        return organizations.members(organizationId, UUID.fromString(jwt.getSubject()));
+    public OrganizationRepository.Members members(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId, @RequestParam MultiValueMap<String,String> query) {
+        return organizations.members(organizationId, UUID.fromString(jwt.getSubject()),CollectionRequest.parse(query,true));
+    }
+    @GetMapping("/{organizationId}/members/{memberId}")
+    public OrganizationMember member(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID organizationId,@PathVariable UUID memberId) {
+        return organizations.member(organizationId,UUID.fromString(jwt.getSubject()),memberId);
     }
     @GetMapping("/{organizationId}")
-    public Organization get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId) {
-        return organizations.get(organizationId, UUID.fromString(jwt.getSubject()));
+    public OrganizationSummary get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId) {
+        return organizations.summary(organizationId, UUID.fromString(jwt.getSubject()));
     }
     public record CreateRequest(@NotBlank @Size(max = 150) String name,
             @NotBlank @Size(max = 100) @Pattern(regexp = "[a-z0-9]+(?:-[a-z0-9]+)*") String slug) {}

@@ -1,4 +1,5 @@
 "use client";
+import { MemberPicker } from "./member-picker";
 import { useEffect, useId, useRef, useState } from "react";
 import { canManageProjects } from "@/lib/projects";
 import { buildTaskPatch, canMoveTask, parseTask, TASK_STATUSES, TASK_PRIORITIES, TASK_STATUS_LABELS, taskError, validateTaskInput,
@@ -73,8 +74,8 @@ function TaskForm({ task, onPending, ...props }: Props & { task: Task | null; on
     <div className="task-form-grid"><div><label htmlFor={`${id}-status`}>Status</label><select id={`${id}-status`} value={draft.status} disabled={pending || !canStatus} onChange={event => field("status", event.target.value as TaskDraft["status"])}>{TASK_STATUSES.map(status => <option key={status} value={status}>{TASK_STATUS_LABELS[status]}</option>)}</select></div>
       <div><label htmlFor={`${id}-priority`}>Priority</label><select id={`${id}-priority`} value={draft.priority} disabled={pending || !manager} onChange={event => field("priority", event.target.value as TaskDraft["priority"])}>{TASK_PRIORITIES.map(priority => <option key={priority} value={priority}>{priority.charAt(0) + priority.slice(1).toLowerCase()}</option>)}</select></div>
       <div><label htmlFor={`${id}-due`}>Due date <span className="optional-label">Optional</span></label><input type="date" id={`${id}-due`} value={draft.dueDate} min="0001-01-01" max="9999-12-31" disabled={pending || !manager} onChange={event => field("dueDate", event.target.value)} /></div>
-      <div><label htmlFor={`${id}-assignee`}>Assignee</label><select id={`${id}-assignee`} value={draft.assigneeId} disabled={pending || !manager || props.members === null} onChange={event => field("assigneeId", event.target.value)}><option value="">Unassigned</option>{props.members?.map(member => <option key={member.id} value={member.id}>{member.fullName}</option>)}{draft.assigneeId && !props.members?.some(member => member.id === draft.assigneeId) && <option value={draft.assigneeId}>Current assignee</option>}</select></div></div>
-    {props.members === null && <p className="input-hint">Member list unavailable. Assignment is unchanged; retry loading the board to select a member.</p>}
+      <MemberPicker organizationId={props.organizationId} id={`${id}-assignee`} label="Assignee" value={draft.assigneeId} disabled={pending || !manager} initial={props.members ?? []} onChange={value => field("assigneeId", value)} /></div>
+
     {task && <dl className="task-audit"><div><dt>Created</dt><dd>{new Date(task.createdAt).toISOString().replace("T", " ").slice(0, 16)} UTC</dd></div><div><dt>Updated</dt><dd>{new Date(task.updatedAt).toISOString().replace("T", " ").slice(0, 16)} UTC</dd></div></dl>}
     {error && <div className="project-error" role="alert">{error.status && <strong>HTTP {error.status} · </strong>}{error.message}{error.status === 401 && <a href="/login" className="quiet-link">Sign in again</a>}</div>}
     <div className="project-form-footer"><p>Saved to this project only.</p><div className="flex items-center gap-3"><button type="button" className="dashboard-button subtle" disabled={pending} onClick={props.onClose}>{canStatus ? "Cancel" : "Close"}</button>{canStatus && <button className="dashboard-button" disabled={pending || !changed || !draft.title.trim()}>{pending ? "Saving…" : task ? "Save changes" : "Create task"}</button>}</div></div>

@@ -1,3 +1,4 @@
+import { collectionPage } from "./fixtures/collection-pages.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -18,7 +19,7 @@ test('invitation state and allowlisted parsing omit hashes, identities and token
  for(const value of ['',null,'a'.repeat(42),'<script>'])assert.equal(validInviteToken(value),false);
 });
 test('list and create use verified JWT, normalized email, scoped URL, no redirects or cache',async()=>{
- const d=deps([invitation]);const r=await proxyTeam(request(),{organizationId:org},d);assert.equal(r.status,200);assert.deepEqual(await r.json(),[invitation]);
+ const d=deps(collectionPage([invitation]));const r=await proxyTeam(request(),{organizationId:org},d);assert.equal(r.status,200);assert.deepEqual(await r.json(),collectionPage([invitation]));
  assert.equal(d.calls[0].url,`http://backend/api/v1/organizations/${org}/invitations`);assert.equal(d.calls[0].options.headers.Authorization,'Bearer server-jwt');assert.equal(d.calls[0].options.cache,'no-store');assert.equal(d.calls[0].options.redirect,'error');
  const c=deps({invitation,developmentLink:link,token},201);const created=await proxyTeam(request('POST',{email:' INVITEE@example.test ',role:'MEMBER'}),{organizationId:org},c);
  assert.deepEqual(JSON.parse(c.calls[0].options.body),{email:'invitee@example.test',role:'MEMBER'});assert.deepEqual(await created.json(),{invitation,developmentLink:null});

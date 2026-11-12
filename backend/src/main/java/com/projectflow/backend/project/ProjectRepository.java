@@ -1,5 +1,7 @@
 package com.projectflow.backend.project;
 
+import com.projectflow.backend.pagination.*;
+
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.*;
@@ -32,9 +34,14 @@ public class ProjectRepository {
                 """, MAPPER, organization, name, description, status.name(), user).getFirst();
     }
 
-    public List<Project> list(UUID organization) {
-        return jdbc.query("SELECT * FROM projectflow.projects WHERE organization_id = ? ORDER BY created_at, id",
-                MAPPER, organization);
+    public CollectionPage<Project> list(UUID org,CollectionRequest request) {
+        var scope=new CursorScope("projects",CursorScope.Order.CREATED_ASC,Map.of("organization",org.toString()));
+        var at=(CursorCodec.TimestampPosition)CursorCodec.decode(request.cursor(),scope);
+        var args=new ArrayList<Object>();args.add(org);String boundary="";
+        if(at!=null){boundary=" AND (created_at,id)>(?,?)";args.add(at.at());args.add(at.id());}
+        args.add(request.page().fetchLimit());
+        var rows=jdbc.query("SELECT * FROM projectflow.projects WHERE organization_id=?"+boundary+" ORDER BY created_at,id LIMIT ?",MAPPER,args.toArray());
+        return new CollectionPage<>(Page.fromFetched(rows,request.page(),v->CursorCodec.encode(scope,new CursorCodec.TimestampPosition(v.createdAt(),v.id()))),jdbc.queryForObject("SELECT count(*) FROM projectflow.projects WHERE organization_id=?",Long.class,org));
     }
 
     public Optional<Project> find(UUID organization, UUID project) {

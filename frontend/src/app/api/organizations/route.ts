@@ -9,3 +9,8 @@ export async function POST(request: Request) {
     apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080",
   });
 }
+
+export async function GET(request: Request) {
+  const { proxyOrganizations } = await import("@/lib/organization-proxy");
+  return proxyOrganizations(request, undefined, { verifiedSession, fetch, apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080" });
+}

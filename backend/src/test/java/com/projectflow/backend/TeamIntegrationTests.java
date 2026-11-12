@@ -91,8 +91,8 @@ class TeamIntegrationTests {
         assertEquals("invitee@example.test", created.invitation().email());
         assertEquals(com.projectflow.backend.team.TeamService.hash(token), jdbc.queryForObject("SELECT token_hash FROM projectflow.organization_invitations WHERE id = ?", String.class, created.invitation().id()));
         assertFalse(jdbc.queryForMap("SELECT * FROM projectflow.organization_invitations WHERE id = ?", created.invitation().id()).toString().contains(token));
-        String body = mvc.perform(get(invites(org)).with(as(admin))).andExpect(status().isOk()).andExpect(jsonPath("$[0].tokenHash").doesNotExist())
-                .andExpect(jsonPath("$[0].createdBy").doesNotExist()).andReturn().getResponse().getContentAsString();
+        String body = mvc.perform(get(invites(org)).with(as(admin))).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].tokenHash").doesNotExist())
+                .andExpect(jsonPath("$.items[0].createdBy").doesNotExist()).andReturn().getResponse().getContentAsString();
         assertFalse(body.contains(token)); assertFalse(created.toString().contains(token));
         team.revoke(org, created.invitation().id(), owner);
         assertNotEquals(token, token(invite("MEMBER")));

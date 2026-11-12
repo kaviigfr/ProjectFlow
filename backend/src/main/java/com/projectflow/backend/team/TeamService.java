@@ -1,5 +1,8 @@
 package com.projectflow.backend.team;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.transaction.annotation.Isolation;
+
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.OffsetDateTime;
@@ -55,11 +58,18 @@ public class TeamService {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII))); }
         catch (NoSuchAlgorithmException ex) { throw new IllegalStateException("SHA-256 unavailable"); }
     }
-    @Transactional(readOnly = true)
-    public List<Invitation> invitations(UUID org, UUID user) {
-        manage(org, user, false);
-        return jdbc.query("SELECT * FROM projectflow.organization_invitations WHERE organization_id = ? ORDER BY created_at, id", MAPPER, org)
-                .stream().map(Stored::invitation).toList();
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CollectionPage<Invitation> invitations(UUID org, UUID user, CollectionRequest request) {
+        manage(org,user,false);
+        var scope=new CursorScope("invitations",CursorScope.Order.CREATED_ASC,Map.of("organization",org.toString()));
+        var at=(CursorCodec.TimestampPosition)CursorCodec.decode(request.cursor(),scope);
+        var args=new ArrayList<Object>();args.add(org);String boundary="";
+        if(at!=null){boundary=" AND (created_at,id)>(?,?)";args.add(at.at());args.add(at.id());}
+        args.add(request.page().fetchLimit());
+        // Explicit response columns: token hashes are not fetched for collection reads.
+        var rows=jdbc.query("SELECT id,organization_id,email,role,created_at,expires_at,accepted_at,revoked_at FROM projectflow.organization_invitations WHERE organization_id=?"+boundary+" ORDER BY created_at,id LIMIT ?",
+            (r,n)->new Invitation(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getString("email"),r.getString("role"),r.getObject("created_at",OffsetDateTime.class),r.getObject("expires_at",OffsetDateTime.class),r.getObject("accepted_at",OffsetDateTime.class),r.getObject("revoked_at",OffsetDateTime.class)),args.toArray());
+        return new CollectionPage<>(Page.fromFetched(rows,request.page(),v->CursorCodec.encode(scope,new CursorCodec.TimestampPosition(v.createdAt(),v.id()))),jdbc.queryForObject("SELECT count(*) FROM projectflow.organization_invitations WHERE organization_id=?",Long.class,org));
     }
     @Transactional
     public Created invite(UUID org, UUID user, String email, String requestedRole) {

@@ -1,3 +1,4 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { browserFixture, chromeAvailable, until, pause } from "./helpers/browser.mjs";
@@ -15,7 +16,8 @@ test("project dialogs survive StrictMode; close/cancel restore focus without wri
       if(options.method && options.method!=='GET')throw Error('Writes forbidden in interaction test');
       return Response.json([]);
     };
-    const root=createRoot(document.getElementById('root'));
+    ${collectionPageFixture}
+ const root=createRoot(document.getElementById('root'));
     window.testWorkspace=(role='OWNER',id='11111111-1111-4111-8111-111111111111')=>root.render(
       <StrictMode><div className='dashboard'><ProjectsPanel key={id+role} organization={{id,name:'Test workspace',slug:'test-workspace',membershipRole:role}} /></div></StrictMode>);
     window.testWorkspace();

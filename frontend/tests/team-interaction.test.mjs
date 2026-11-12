@@ -1,3 +1,4 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture,chromeAvailable,until } from './helpers/browser.mjs';
@@ -11,6 +12,7 @@ test('Team invite, confirmations, roles, revocation, theme inheritance and organ
  if(method==='PATCH'){const role=JSON.parse(options.body).role;window.members=window.members.map(m=>m.id===member?{...m,role}:m);return Response.json(window.members[1])}
  if(url.includes('/invitations/'))window.invites=[];else window.members=window.members.filter(m=>m.id!==member);return new Response(null,{status:204});}
  return Response.json(url.endsWith('/members')?window.members:window.invites)};
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.renderTeam=(role='OWNER',id=org)=>{window.mode=role;root.render(<div className="dashboard"><main style={{width:'100%',padding:20}}><TeamPanel key={id+role} organization={{id,name:'Test team',slug:'test',membershipRole:role}} currentUserId={owner}/></main></div>)};window.renderTeam();
  `);
  const click=async label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
@@ -50,6 +52,7 @@ test('acceptance shows sign-in continuation, verified-email errors, profile setu
  const {evaluate}=await browserFixture(t,`
  import React from 'react';import {createRoot} from 'react-dom/client';import {InvitationAcceptance} from '@/components/invitation-acceptance';
  window.signedIn=false;window.code='';window.writes=[];window.fetch=async(url,options={})=>{if(!options.method)return Response.json({hasInvitation:true,signedIn:window.signedIn,email:window.signedIn?'invitee@example.test':null});window.writes.push({url,body:options.body||null});if(url==='/api/users/me')return Response.json({id:'11111111-1111-4111-8111-111111111111'});return window.code?Response.json({code:window.code},{status:window.code==='PROFILE_NOT_FOUND'?404:403}):Response.json({organizationId:'11111111-1111-4111-8111-111111111111'})};
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));let version=0;window.showAccept=()=>root.render(<InvitationAcceptance key={++version}/>);window.showAccept();
  `);
  await until(()=>evaluate(`[...document.querySelectorAll('a')].some(a=>a.getAttribute('href')==='/login?next=invitation')`),'sign in continuation missing');
@@ -70,6 +73,7 @@ test('expired, used, already-member and unauthorized acceptance states are actio
  const {evaluate}=await browserFixture(t,`
  import React from 'react';import {createRoot} from 'react-dom/client';import {InvitationAcceptance} from '@/components/invitation-acceptance';
  window.code='INVITATION_UNAVAILABLE';window.fetch=async(url,options={})=>!options.method?Response.json({hasInvitation:true,signedIn:true,email:'test@example.test'}):Response.json({code:window.code},{status:409});
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));let version=0;window.showAccept=()=>root.render(<InvitationAcceptance key={++version}/>);window.showAccept();
  `);
  await until(()=>evaluate('typeof window.showAccept==="function"'),'acceptance fixture not ready');

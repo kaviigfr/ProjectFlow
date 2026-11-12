@@ -152,8 +152,8 @@ class TaskIntegrationTests {
             mvc.perform(get(wrong + "/" + id).with(as(owner))).andExpect(status().isNotFound());
             mvc.perform(patch(wrong + "/" + id).with(as(owner)).contentType("application/json").content("{\"status\":\"DONE\"}")).andExpect(status().isNotFound());
         }
-        mvc.perform(get(tasks(organization, siblingProject)).with(as(member))).andExpect(content().json("[]"));
-        mvc.perform(get(tasks()).with(as(member))).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(tasks(organization, siblingProject)).with(as(member))).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(tasks()).with(as(member))).andExpect(jsonPath("$.items.length()").value(1));
         mvc.perform(post(tasks(organization, otherProject)).with(as(owner)).contentType("application/json").content("{\"title\":\"Denied\"}")).andExpect(status().isNotFound());
     }
     @Test void assignmentRejectsOutsidersAndUnknownUsersWithoutPartialWrites() throws Exception {
@@ -175,9 +175,9 @@ class TaskIntegrationTests {
     }
     @Test void memberListIsScopedAndDoesNotExposeEmailOrAuthData() throws Exception {
         mvc.perform(get("/api/v1/organizations/" + organization + "/members").with(as(member)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].fullName").exists()).andExpect(jsonPath("$[0].role").exists())
-                .andExpect(jsonPath("$[0].email").doesNotExist());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].fullName").exists()).andExpect(jsonPath("$.items[0].role").exists())
+                .andExpect(jsonPath("$.items[0].email").doesNotExist());
         mvc.perform(get("/api/v1/organizations/" + organization + "/members").with(as(outsider))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/organizations/" + UUID.randomUUID() + "/members").with(as(owner))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/organizations/" + organization + "/members")).andExpect(status().isUnauthorized());

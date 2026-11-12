@@ -1,5 +1,8 @@
 package com.projectflow.backend.project;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.util.MultiValueMap;
+
 import java.net.URI;
 import java.util.*;
 import jakarta.validation.Valid;
@@ -22,8 +25,8 @@ public class ProjectController {
                 .body(project);
     }
     @GetMapping
-    public List<Project> list(@PathVariable UUID organizationId, @AuthenticationPrincipal Jwt jwt) {
-        return projects.list(organizationId, UUID.fromString(jwt.getSubject()));
+    public CollectionPage<Project> list(@PathVariable UUID organizationId, @AuthenticationPrincipal Jwt jwt,@RequestParam MultiValueMap<String,String> query) {
+        return projects.list(organizationId, UUID.fromString(jwt.getSubject()),CollectionRequest.parse(query,false));
     }
     @GetMapping("/{projectId}")
     public Project get(@PathVariable UUID organizationId, @PathVariable UUID projectId, @AuthenticationPrincipal Jwt jwt) {

@@ -631,3 +631,275 @@ including all six existing migrations; do not supply a live/shared
 `test.database.url`. Analytics tests cover empty/missing data, UTC overdue boundaries,
 status/point/workload aggregates, completed snapshots and zero/missing velocity,
 recent-window limits, role access, authentication and cross-tenant/project isolation.
+
+## Phase 13B.2 — Stage 1 pagination foundation
+
+`com.projectflow.backend.pagination` provides opt-in helpers only. No existing
+controller, repository, endpoint response or frontend consumer has been migrated.
+Existing collaboration pagination remains unchanged: `limit` (default 20, max 50),
+`before`, descending timestamp/UUID order, and `{items,nextCursor}`. Its legacy
+cursor must not be sent to the new decoder, or vice versa.
+
+The new contract uses `limit` (default **20**, inclusive range **1–50**) and an
+optional `cursor`, returning `{ "items": [...], "nextCursor": null | "..." }`.
+`PageRequest.parse(null)` uses the default; explicit empty, signed, padded,
+leading-zero, fractional, non-ASCII and oversized limits produce HTTP 400
+`INVALID_INPUT`. Invalid supplied cursors produce 400 `INVALID_CURSOR` with a fixed
+message; never fall back to page one. A null cursor means the first page.
+
+`CursorScope` is built by the server from a fixed resource name, fixed order and a
+canonical sorted context map. Include organization, project and other parent IDs,
+recipient/caller ID where results are user-specific, and **every normalized filter**.
+For organization listings include the authenticated caller. Use explicit values for
+absent filters; never derive authoritative scope from the cursor. Context keys are
+restricted identifiers, at most 16 entries, with values at most 512 Java characters.
+Do not put credentials, invitation tokens, email addresses or comment content into
+scope or boundary values. Member names are allowed only as necessary name-sort keys.
+
+Cursor v1 is canonical, unpadded Base64URL, at most **1024 characters**, encoding
+big-endian binary fields:
+
+1. Version byte `1`, order byte (`0` CREATED_ASC, `1` CREATED_DESC, `2` NAME_ASC).
+2. A 32-byte SHA-256 digest of the length-delimited resource, order name and sorted
+   context (Java DataOutputStream UTF fields plus context-entry count).
+3. Timestamp orders: signed 64-bit epoch seconds and 32-bit nanoseconds; or NAME_ASC:
+   unsigned 16-bit UTF-8 byte length followed by the exact name bytes.
+4. UUID as two 64-bit halves, providing the final unique sort tie-breaker.
+
+Timestamp boundaries normalize to UTC, accept years 1–9999 and preserve PostgreSQL
+microseconds exactly. Finer precision is rejected, not rounded. Name boundaries
+retain database text exactly (max 150 Java characters), rejecting malformed Unicode.
+Decoder validation includes version/order/context, canonical Base64URL, lengths,
+UTF-8, timestamp range/precision, truncation and trailing data. Wire codes are fixed;
+changes to format or scope canonicalization require a new version.
+
+**Opaque is a client contract, not encryption or signing.** These cursors are
+forgeable continuations, not authorization credentials. Scope matching prevents
+accidental replay across contexts; an attacker can recompute an unsigned digest.
+Always recheck authentication, membership, roles and parent relationships on every
+page, and apply tenant/user predicates independently in SQL. Cursor contents are not
+secret and must not be logged unnecessarily. No signing keys/configuration are added.
+
+Future controller integration (not implemented in Stage 1):
+
+- Accept only documented query keys; reject duplicate/ambiguous parameters. Pass the
+  raw limit string to `PageRequest.parse` instead of silently coercing it.
+- Authenticate and authorize as before. Build normalized `CursorScope` from that
+  authorized request; decode the optional cursor and require the expected position
+  type for the server-selected order. Do not accept arbitrary client SQL sorting.
+- Call a dedicated paginated repository method with authorized scope, filters,
+  decoded position and `request.fetchLimit()` (at most 51).
+- Map validation failures through existing ApiErrors; do not return/log raw cursors.
+
+Future repository integration:
+
+- Apply all tenant, parent, recipient and filter predicates **in SQL before LIMIT**.
+- CREATED_ASC: `(created_at,id) > (?,?) ORDER BY created_at ASC,id ASC`.
+  CREATED_DESC: `(created_at,id) < (?,?) ORDER BY created_at DESC,id DESC`.
+  NAME_ASC: `(full_name,id) > (?,?) ORDER BY full_name ASC,id ASC` using the same
+  database collation and a non-null name. Never compare UUIDs/text with Java ordering
+  as a substitute for database ordering.
+- Bind cursor positions and `LIMIT ?`; never interpolate client-controlled SQL.
+  CursorCodec preserves precision but does not execute queries or generate SQL.
+- Pass the already bounded, ordered result to `Page.fromFetched(rows,request,...)`.
+  It returns at most `limit`, derives continuation from the **last returned row**,
+  omits the lookahead row, and rejects results larger than `limit+1`. It does not
+  implement pagination by slicing an unbounded database result.
+- Arrays are defensively copied; empty/exactly-full terminal pages have null
+  nextCursor. No COUNT query, offset, automatic full traversal or snapshot guarantee
+  is introduced. Concurrent inserts/deletes/filter/name changes can affect traversal;
+  clients should deduplicate and reset cursors when scope/filter changes.
+- Keep full transactional bulk operations (sprint completion, member cleanup) separate
+  from future paginated API reads. Never silently process only the first page.
+
+Using the new envelope on an existing array endpoint is a deliberate future API
+change requiring coordinated proxy/UI updates. Stage 1 adds none of those changes,
+no schema changes and no migration. Do not retrofit collaboration's legacy cursor
+without an explicit compatibility plan.
+
+Run only the local, database-free foundation tests with:
+`./mvnw -o -Dtest=PaginationTests test` from `backend/`. These plain JUnit tests do not
+start Spring, use a datasource, run Flyway or contact Supabase. Offline mode uses
+existing cached dependencies; it fails if required artifacts are unavailable.
+
+### Phase 13B.2 — Stage 2A task and backlog pages
+
+Only these collection GET responses now use scoped task pages:
+
+- `/api/v1/organizations/{organizationId}/projects/{projectId}/tasks`
+- `/api/v1/organizations/{organizationId}/projects/{projectId}/backlog`
+
+Accepted query keys are `limit` (default 20, max 50), `cursor` and optional `status`
+(BACKLOG/TODO/IN_PROGRESS/IN_REVIEW/DONE). Tasks additionally accept `sprint=all`
+(default), `backlog`, `active`, or a canonical sprint UUID in that same project.
+The backlog route is always unscheduled work and rejects a `sprint` query parameter.
+Unknown/duplicate parameters, malformed values and invalid cursors return controlled
+400 errors. Missing membership/project/sprint returns the existing generic 404.
+
+Responses contain `organizationId`, `projectId`, normalized `sprint`, nullable
+`appliedSprintId` (resolved for active/explicit sprint), nullable `status`, `items`,
+`nextCursor`, and `counts` with all five status keys. The sum of `counts` is the total
+for **all matching tasks**, not just the current page. Both page rows and counts use
+the same tenant/project/sprint/status filters, inside one read-only repeatable-read
+transaction. Status filtering also applies to counts; other status keys are zero.
+Counts omit the continuation predicate. No active sprint means an empty page and
+zero counts. Explicit foreign/missing sprint IDs are rejected.
+
+Example requests: `/tasks?limit=20&sprint=active`,
+`/tasks?status=TODO&limit=50&cursor=<nextCursor>`, or `/backlog?limit=20`.
+Rows are ordered by database `(created_at ASC,id ASC)` with a bound tuple `>` cursor
+predicate and SQL `LIMIT limit+1`. Backlog SQL applies `sprint_id IS NULL` before LIMIT;
+no Java filtering of the full project list is used by the backlog API. Cursor scope
+includes resource (task vs backlog), organization/project, status, requested sprint
+filter and resolved sprint identity. Changing the active sprint invalidates its old
+cursor; refresh without a cursor to start the new view. All Stage 1 cursor warnings
+and precision guarantees apply.
+
+This is a coordinated list-contract change; task creation, individual GET/PATCH,
+member lists, sprint lists/history/lifecycle, analytics and collaboration contracts
+are unchanged. Full transactional sprint completion/member cleanup never use these
+paged reads. Obsolete internal task/backlog full-list helpers have been removed; there is no
+unbounded compatibility fallback. No migration or index change is introduced. Current scoped task/sprint
+indexes apply; COUNT/GROUP BY still scans matching work and is not made constant-cost
+by pagination. Rate limits, statement timeouts and other collection endpoints remain
+separate stages.
+
+Frontend consumers must validate the envelope and scope, load pages explicitly,
+show authoritative counts, and treat loaded rows as a partial live view. Each request
+has a consistent snapshot; a sequence of page requests is not one shared snapshot.
+Concurrent membership/filter changes can affect traversal; refresh resets the view.
+
+`TaskPaginationIntegrationTests` covers default/max/terminal pages, timestamp ties,
+filters before limits, cursor scope/resource/filter/active-sprint mismatches, revoked
+membership, backend parameter validation, off-page task GETs and bulk operations with
+51 tasks. Run with the existing disposable Testcontainers defaults, never a hosted
+`test.database.url`. `PaginationTests` remains database-free.
+
+### Phase 13B.2 — Stage 2B sprint pages
+
+`GET /api/v1/organizations/{organizationId}/projects/{projectId}/sprints` now accepts
+`limit` (default 20, max 50), optional `cursor`, and optional comma-separated `status`
+from PLANNED, ACTIVE, COMPLETED. Omission selects all three. Status sets are sorted
+canonically; duplicates, unknown values, empty segments, duplicate query keys and
+unknown parameters are rejected. Cursor resource is `sprints`, bound to organization,
+project, normalized status set and CREATED_ASC order; equivalent status permutations
+share the same cursor scope. Existing Stage 1 validation and precision rules apply.
+
+Example: `/sprints?status=PLANNED,ACTIVE&limit=20`, followed by the same filters with
+`cursor=<nextCursor>`. Response:
+`{organizationId,projectId,statuses,items,nextCursor,activeSprintId}`. Items retain the
+existing Sprint DTO. `activeSprintId` is a project-wide lookup independent of page,
+status filter and cursor; null is verified absence, not a failed lookup fallback.
+A filtered empty page does not imply there are no sprints or no active sprint.
+
+The read-only repeatable-read transaction first authorizes access, selects at most
+limit+1 **metadata-only** rows in `(created_at,id)` ascending order, and uses Page to
+remove lookahead. One grouped query aggregates **all** matching tasks for only the
+returned PLANNED/ACTIVE IDs, scoped again to organization/project. It is skipped if
+none are returned. Completed results come from persisted snapshots without a task
+join. No aggregation occurs for lookahead/off-page sprints. No per-sprint query loop
+is introduced. An independent active-ID query completes the same snapshot.
+
+Single-sprint GET, progress, history, analytics and all lifecycle writes retain their
+contracts. In particular, completion still locks/processes every source task and
+saves snapshots before unfinished transfer. Existing indexes are reused; there is
+no schema or Flyway change. List arrays are no longer accepted by coordinated frontend
+consumers. Other collection endpoints are outside this stage.
+
+Tests: `SprintPaginationIntegrationTests` covers empty/default/max/terminal pages,
+microsecond/UUID ties, status filtering before limits, equivalent filter scopes,
+malformed/cross-tenant/cross-project/resource cursors, revoked membership, off-page
+active metadata, full 51-task progress and snapshot immutability. Its barrier-controlled
+concurrent completion proves one list response cannot combine pre-completion rows
+with post-completion active metadata. Existing concurrent-start, rollback, transfer,
+analytics and 51-task cleanup regressions continue to run against disposable fixtures.
+Separate page requests remain a live traversal, not a shared historical snapshot.
+
+### Phase 13B.2 — SEC-002 remaining collections and final review
+
+All nine originally unbounded collection endpoints now use database-level keyset
+pagination. The following six complete the task/backlog/sprint work above. This
+section supersedes earlier statements that members, history, and other lists are
+unchanged or out of scope. Deploy the frontend and backend contracts together.
+
+| GET path (under `/api/v1`) | Root query order / scope | Response metadata beyond `items,nextCursor` |
+| --- | --- | --- |
+| `/organizations` | `o.created_at,o.id` ASC; caller membership | `totalCount` of caller memberships |
+| `/organizations/{org}/projects` | `created_at,id` ASC; org membership | `totalCount` of org projects |
+| `/organizations/{org}/members` | `u.full_name,u.id` ASC; org membership; optional `q` | filtered `totalCount`, global `memberCount,ownerCount`, normalized `q` |
+| `/organizations/{org}/invitations` | `created_at,id` ASC; current OWNER/ADMIN | `totalCount`, including expired/revoked/accepted records |
+| `/organizations/{org}/projects/{project}/analytics/workload` | eligible `u.full_name,u.id` ASC; org/project membership | eligible member `totalCount`, `organizationId,projectId,unassignedTasks,unassignedOpenTasks` |
+| `/organizations/{org}/projects/{project}/sprints/{sprint}/history` | `created_at,id` ASC; org/project/sprint existence | `totalCount` of lifecycle records |
+
+These GETs accept only `limit` (default **20**, max **50**) and `cursor`; members
+also accepts `q` (max 100 characters, stripped/lowercased, case-insensitive literal
+substring of full name). Search filters before LIMIT. Unknown or repeated query
+keys, noncanonical limits, control characters in search, and invalid cursors are
+400 errors. Sort order is server-defined; no client SQL sort expressions.
+
+Example requests:
+
+```text
+GET /api/v1/organizations/{org}/members?q=alex&limit=20
+GET /api/v1/organizations/{org}/members?q=alex&limit=20&cursor=<nextCursor>
+GET /api/v1/organizations/{org}/projects/{project}/analytics/workload?limit=20
+GET /api/v1/organizations/{org}/projects/{project}/sprints/{sprint}/history?limit=20
+```
+
+Example member response (illustrative identifiers):
+
+```json
+{"items":[{"id":"00000000-0000-4000-8000-000000000001","fullName":"Alex","role":"MEMBER"}],"nextCursor":null,"totalCount":1,"memberCount":61,"ownerCount":2,"q":"alex"}
+```
+
+`items` replaces workload's former `members` array. Workload items retain the exact
+existing member aggregate fields. All other item DTOs retain their prior display
+fields. `GET /organizations/{org}` now includes the caller's `membershipRole` so
+off-page selection retains permission-aware UI. Scoped
+`GET /organizations/{org}/members/{memberId}` resolves one selected member, returning
+only `id,fullName,role`; a nonmember or foreign member is hidden by 404.
+
+`CollectionRequest` reuses PageRequest/CursorCodec/CursorScope. Cursors are canonical
+unpadded base64url (max 1024 characters), version 1, order code, SHA-256 canonical
+scope fingerprint, timestamp (seconds + microseconds-compatible nanos) or UTF-8 name,
+and UUID. Resources cannot reuse each other's cursors. Scope includes caller for
+organization lists; organization for projects/invitations; organization and `q`
+for members; organization/project for workload; organization/project/sprint for
+history. Cursors are opaque continuations, **not signed credentials or secrets**.
+Current database membership/role is independently checked on every request.
+
+Each list transaction uses repeatable read for page/count consistency, fetching at
+most limit+1 root rows and trimming lookahead with Page. COUNTs intentionally ignore
+cursor boundaries. Workload first pages eligible current members with project tasks,
+then aggregates **all** scoped tasks for only returned member IDs in one grouped
+query; no per-member query loop and no source-task LIMIT. Full-project unassigned
+summaries are independent of member pages. History checks parent existence directly,
+without computing current sprint progress. Completed sprint snapshots and lifecycle
+writes remain unchanged.
+
+Final resource review:
+
+- Tasks/backlog filter org/project/status/sprint before `(created_at,id)` LIMIT;
+  backlog includes `sprint_id IS NULL`. Status badges use authoritative grouped counts.
+- Sprints limit metadata first, aggregate all tasks only for returned noncompleted
+  IDs, read completed snapshots, and resolve project-wide active ID independently.
+- The six collections above bound root reads and responses; no full-list fallback
+  endpoints remain. Request scopes are checked again on every page.
+- Existing collaboration pages are already SQL-bounded (20/50). Sprint analytics
+  limits completed history to six and one active sprint. Overview/status counts and
+  unassigned/count summaries are bounded responses but still scan scoped data.
+- Member search/name sorting, eligibility EXISTS, exact COUNTs, and large project
+  aggregates can remain expensive as tenants grow. Existing indexes are reused;
+  measure plans/latency on representative isolated datasets before proposing indexes.
+- Sprint completion/transfer and membership cleanup still process **every** affected
+  task atomically. Their locks, audit records, memory/transaction/WAL cost can grow
+  with project size; paginated read helpers are not used to truncate them. Existing
+  51-task and concurrent lifecycle/rollback tests remain in the suite.
+- No migration, schema, rate-limit, timeout, pool, authentication, invitation delivery,
+  or hosted Supabase configuration changes are part of this implementation.
+
+`CollectionPaginationIntegrationTests` adds tied-boundary traversal, defaults/max,
+strict parameter rejection, cursor scoping, global counts, member search and identity
+lookup, last-owner preservation, manager-only historical invitations, all-task workload
+aggregates, chronological history and access revocation. It runs only with disposable
+local PostgreSQL fixtures by default, alongside all existing security/lifecycle tests.

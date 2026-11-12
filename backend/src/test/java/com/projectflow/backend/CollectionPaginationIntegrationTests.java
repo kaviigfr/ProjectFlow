@@ -1,0 +1,201 @@
+package com.projectflow.backend;
+
+import java.sql.DriverManager;
+import java.util.UUID;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.dao.DataIntegrityViolationException;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@SpringBootTest(properties = {
+    "logging.level.root=WARN", "debug=false", "spring.devtools.add-properties=false",
+    "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://test.supabase.co/auth/v1",
+    "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://127.0.0.1:1/jwks"
+})
+@AutoConfigureMockMvc
+class CollectionPaginationIntegrationTests {
+    private static PostgreSQLContainer container;
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) throws Exception {
+        String url = System.getProperty("test.database.url");
+        String username = System.getProperty("test.database.username", "postgres");
+        String password = System.getProperty("test.database.password", "postgres");
+        if (url == null) {
+            container = new PostgreSQLContainer("postgres:17-alpine");
+            container.start();
+            url = container.getJdbcUrl(); username = container.getUsername(); password = container.getPassword();
+        }
+        // Supabase owns auth.users in production. Only emulate its referenced key in this isolated test DB.
+        try (var connection = DriverManager.getConnection(url, username, password);
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA IF NOT EXISTS auth");
+            statement.execute("CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY)");
+        }
+        final String jdbcUrl = url, user = username, secret = password;
+        registry.add("spring.datasource.url", () -> jdbcUrl);
+        registry.add("spring.datasource.username", () -> user);
+        registry.add("spring.datasource.password", () -> secret);
+    }
+    @AfterAll static void stopDatabase() { if (container != null) container.stop(); }
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    private UUID owner, admin, member, outsider, otherOwner, organization, otherOrganization, project, otherProject, siblingProject;
+    private RequestPostProcessor as(UUID user) { return jwt().jwt(token -> token.subject(user.toString())); }
+    private String base(UUID org) { return "/api/v1/organizations/" + org + "/projects"; }
+    private String base() { return base(organization); }
+    private UUID user(String name) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO auth.users (id) VALUES (?)", id);
+        jdbc.update("INSERT INTO projectflow.app_users (id, full_name) VALUES (?, ?)", id, name);
+        return id;
+    }
+    private UUID organization(UUID creator, String slug) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO projectflow.organizations (id, name, slug, created_by) VALUES (?, ?, ?, ?)", id, slug, slug, creator);
+        membership(id, creator, "OWNER");
+        return id;
+    }
+    private void membership(UUID org, UUID user, String role) {
+        jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, ?)", org, user, role);
+    }
+    @BeforeEach void reset() {
+        jdbc.execute("DROP TRIGGER IF EXISTS reject_project ON projectflow.projects");
+        jdbc.execute("TRUNCATE projectflow.projects, projectflow.organization_memberships, projectflow.organizations, projectflow.app_users, auth.users CASCADE");
+        owner = user("Owner"); admin = user("Admin"); member = user("Member"); outsider = user("Outsider"); otherOwner = user("Other Owner");
+        organization = organization(owner, "first-org"); otherOrganization = organization(otherOwner, "other-org");
+        membership(organization, admin, "ADMIN"); membership(organization, member, "MEMBER");
+        project = project(organization, owner); otherProject = project(otherOrganization, otherOwner); siblingProject = project(organization, owner);
+    }
+    private UUID project(UUID org, UUID creator) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO projectflow.projects (id, organization_id, name, created_by) VALUES (?, ?, 'Test Project', ?)", id, org, creator);
+        return id;
+    }
+    private String tasks(UUID org, UUID proj) { return base(org) + "/" + proj + "/tasks"; }
+    private String tasks() { return tasks(organization, project); }
+    private UUID create(UUID user, String body) throws Exception {
+        String result = mvc.perform(post(tasks()).with(as(user)).contentType("application/json").content(body))
+                .andExpect(status().isCreated()).andExpect(header().exists("Location"))
+                .andExpect(jsonPath("$.organizationId").value(organization.toString()))
+                .andExpect(jsonPath("$.projectId").value(project.toString()))
+                .andExpect(jsonPath("$.createdBy").value(user.toString())).andReturn().getResponse().getContentAsString();
+        return UUID.fromString(new tools.jackson.databind.ObjectMapper().readTree(result).get("id").asText());
+    }
+    private UUID assigned() throws Exception { return create(owner, "{\"title\":\"Assigned\",\"assigneeId\":\"" + member + "\"}"); }
+    private final tools.jackson.databind.ObjectMapper mapper=new tools.jackson.databind.ObjectMapper();
+    private void seed(int count) {
+        jdbc.update("INSERT INTO projectflow.tasks(organization_id,project_id,title,created_by,created_at) SELECT ?,?,'Task '||n,?,TIMESTAMPTZ '2026-11-12 00:00:00.123456+00' FROM generate_series(1,?) n",organization,project,owner,count);
+    }
+    private tools.jackson.databind.JsonNode page(String path) throws Exception {
+        return mapper.readTree(mvc.perform(get(path).with(as(owner))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+    private String orgBase(){return "/api/v1/organizations/"+organization;}
+    private UUID sprint() {
+        return jdbc.queryForObject("INSERT INTO projectflow.sprints(organization_id,project_id,name,start_date,end_date,created_by) VALUES (?,?,'Sprint',CURRENT_DATE,CURRENT_DATE+14,?) RETURNING id",UUID.class,organization,project,owner);
+    }
+    private void invitation(int n) {
+        jdbc.update("INSERT INTO projectflow.organization_invitations(organization_id,email,role,token_hash,created_by,expires_at,created_at) VALUES (?,?,'MEMBER',?,?,now()+interval '7 days',TIMESTAMPTZ '2026-11-12 00:00:00.123456+00')",organization,"invite"+n+"@example.test",com.projectflow.backend.team.TeamService.hash("fixture"+n),owner);
+    }
+    private void traverse(String path,int total,String idField) throws Exception {
+        assertEquals(Math.min(20,total),page(path).get("items").size());
+        String separator=path.contains("?")?"&":"?";
+        var max=page(path+separator+"limit=50");assertEquals(Math.min(50,total),max.get("items").size());
+        if(total>50){var terminal=page(path+separator+"limit=50&cursor="+max.get("nextCursor").asText());assertEquals(total-50,terminal.get("items").size());assertTrue(terminal.get("nextCursor").isNull());}
+        var ids=new java.util.HashSet<String>();String cursor=null;int requests=0;
+        do {
+            var result=page(path+(path.contains("?")?"&":"?")+"limit=20"+(cursor==null?"":"&cursor="+cursor));
+            assertEquals(total,result.get("totalCount").asInt());assertTrue(result.get("items").size()<=20);
+            result.get("items").forEach(row->assertTrue(ids.add(row.get(idField).asText()),"Duplicate boundary row"));
+            cursor=result.get("nextCursor").isNull()?null:result.get("nextCursor").asText();assertTrue(++requests<10);
+        } while(cursor!=null);
+        assertEquals(total,ids.size());
+    }
+    @Test void organizationAndProjectPagesTraverseTimestampTiesAndEnforceScope() throws Exception {
+        for(int n=0;n<51;n++){organization(owner,"org-"+n);project(organization,owner);}
+        jdbc.update("UPDATE projectflow.organizations SET created_at=TIMESTAMPTZ '2026-11-12 00:00:00.123456+00'");
+        jdbc.update("UPDATE projectflow.projects SET created_at=TIMESTAMPTZ '2026-11-12 00:00:00.123456+00'");
+        traverse("/api/v1/organizations",52,"id");traverse(base(),53,"id");
+        assertEquals(20,page(base()).get("items").size());assertEquals(50,page(base()+"?limit=50").get("items").size());
+        String cursor=page(base()).get("nextCursor").asText();
+        mvc.perform(get(base(otherOrganization)).param("cursor",cursor).with(as(otherOwner))).andExpect(status().isBadRequest());
+        String own=page("/api/v1/organizations").get("nextCursor").asText();
+        mvc.perform(get("/api/v1/organizations").param("cursor",own).with(as(otherOwner))).andExpect(status().isBadRequest());
+        jdbc.update("DELETE FROM projectflow.organization_memberships WHERE organization_id=? AND user_id=?",organization,owner);
+        mvc.perform(get(base()).param("cursor",cursor).with(as(owner))).andExpect(status().isNotFound());
+    }
+    @Test void memberSearchCountsSelectedLookupAndNameTiesAreScoped() throws Exception {
+        for(int n=0;n<51;n++)membership(organization,user("Same name"),"MEMBER");
+        traverse(orgBase()+"/members?q=same",51,"id");
+        var result=page(orgBase()+"/members?q=same");assertEquals(54,result.get("memberCount").asInt());assertEquals(1,result.get("ownerCount").asInt());
+        String cursor=result.get("nextCursor").asText();
+        mvc.perform(get(orgBase()+"/members").param("cursor",cursor).with(as(owner))).andExpect(status().isBadRequest());
+        mvc.perform(get(orgBase()+"/members/"+member).with(as(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(member.toString()));
+        mvc.perform(get(orgBase()+"/members/"+otherOwner).with(as(owner))).andExpect(status().isNotFound());
+        mvc.perform(get(orgBase()+"/members").with(as(outsider))).andExpect(status().isNotFound());
+        mvc.perform(delete(orgBase()+"/members/"+owner).with(as(owner))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LAST_OWNER"));
+    }
+    @Test void historicalInvitationPagesRemainManagerOnlyAndExposeNoHashes() throws Exception {
+        for(int n=0;n<51;n++)invitation(n);
+        jdbc.update("UPDATE projectflow.organization_invitations SET revoked_at=now() WHERE email='invite1@example.test'");
+        traverse(orgBase()+"/invitations",51,"id");
+        String body=mvc.perform(get(orgBase()+"/invitations").with(as(admin))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(body.contains("tokenHash"));assertFalse(body.contains("token_hash"));assertFalse(body.contains("createdBy"));
+        mvc.perform(get(orgBase()+"/invitations").with(as(member))).andExpect(status().isForbidden());
+        mvc.perform(get(orgBase()+"/invitations").with(as(outsider))).andExpect(status().isNotFound());
+        String cursor=page(orgBase()+"/invitations").get("nextCursor").asText();
+        mvc.perform(get(orgBase()+"/members").param("cursor",cursor).with(as(owner))).andExpect(status().isBadRequest());
+    }
+    @Test void workloadPagesAggregateAllTasksAndKeepGlobalUnassignedTotals() throws Exception {
+        for(int n=0;n<51;n++){
+            UUID id=user(String.format("Person %03d",n));membership(organization,id,"MEMBER");
+            jdbc.update("INSERT INTO projectflow.tasks(organization_id,project_id,title,created_by,assignee_id,story_points,status) SELECT ?,?,'Assigned',?,?,5,CASE WHEN n<=10 THEN 'DONE' ELSE 'IN_PROGRESS' END FROM generate_series(1,61)n",organization,project,owner,id);
+        }
+        seed(51);
+        String path=base()+"/"+project+"/analytics/workload";traverse(path,51,"userId");
+        var result=page(path+"?limit=1");var row=result.get("items").get(0);
+        assertEquals(61,row.get("totalTasks").asInt());assertEquals(10,row.get("completedTasks").asInt());assertEquals(51,row.get("activeTasks").asInt());assertEquals(255,row.get("remainingStoryPoints").asInt());assertEquals(51,result.get("unassignedTasks").asInt());
+        mvc.perform(get(base()+"/"+siblingProject+"/analytics/workload").param("cursor",result.get("nextCursor").asText()).with(as(owner))).andExpect(status().isBadRequest());
+        mvc.perform(get(path).with(as(outsider))).andExpect(status().isNotFound());
+    }
+    @Test void historyUsesAscendingTimestampUuidOrderAndScopedParentAuthorization() throws Exception {
+        UUID sprint=sprint();
+        jdbc.update("INSERT INTO projectflow.sprint_history(organization_id,project_id,sprint_id,actor_id,action,created_at) SELECT ?,?,?,?,'UPDATED',TIMESTAMPTZ '2026-11-12 00:00:00.123456+00' FROM generate_series(1,51)",organization,project,sprint,owner);
+        String path=base()+"/"+project+"/sprints/"+sprint+"/history";traverse(path,51,"id");
+        var first=page(path+"?limit=50");assertEquals(50,first.get("items").size());
+        var expected=jdbc.queryForList("SELECT id::text FROM projectflow.sprint_history WHERE sprint_id=? ORDER BY created_at,id",String.class,sprint);
+        for(int n=0;n<50;n++)assertEquals(expected.get(n),first.get("items").get(n).get("id").asText());
+        mvc.perform(get(base()+"/"+siblingProject+"/sprints/"+sprint+"/history").with(as(owner))).andExpect(status().isNotFound());
+        mvc.perform(get(path).with(as(outsider))).andExpect(status().isNotFound());
+        mvc.perform(get(base()+"/"+project+"/sprints/"+sprint()+"/history").param("cursor",first.get("nextCursor").asText()).with(as(owner))).andExpect(status().isBadRequest());
+    }
+    @Test void everyCollectionRejectsUnboundedOrAmbiguousParametersAndRequiresAuthentication() throws Exception {
+        UUID sprint=sprint();
+        for(String path:java.util.List.of("/api/v1/organizations",base(),orgBase()+"/members",orgBase()+"/invitations",base()+"/"+project+"/analytics/workload",base()+"/"+project+"/sprints/"+sprint+"/history")){
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            for(String query:java.util.List.of("limit=0","limit=51","limit=01","limit=-1","limit=abc","limit=20&limit=21","sort=name","cursor=","cursor=not_a_cursor","cursor="+"A".repeat(1025)))
+                mvc.perform(get(path+"?"+query).with(as(owner))).andExpect(status().isBadRequest());
+        }
+    }    @Test void authorizationIsRecheckedOnEveryPageAfterMembershipAndRoleChanges() throws Exception {
+        for(int n=0;n<21;n++)invitation(n);
+        String invites=orgBase()+"/invitations",cursor=page(invites).get("nextCursor").asText();
+        jdbc.update("UPDATE projectflow.organization_memberships SET role='MEMBER' WHERE organization_id=? AND user_id=?",organization,admin);
+        mvc.perform(get(invites).param("cursor",cursor).with(as(admin))).andExpect(status().isForbidden());
+        UUID sprint=sprint();
+        jdbc.update("DELETE FROM projectflow.organization_memberships WHERE organization_id=? AND user_id=?",organization,member);
+        for(String path:java.util.List.of(base(),orgBase()+"/members",orgBase()+"/members/"+owner,invites,base()+"/"+project+"/analytics/workload",base()+"/"+project+"/sprints/"+sprint+"/history"))
+            mvc.perform(get(path).with(as(member))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/organizations").with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(0)).andExpect(jsonPath("$.items").isEmpty());
+    }
+
+}

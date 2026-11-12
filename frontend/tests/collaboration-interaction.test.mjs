@@ -1,3 +1,5 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
+import { taskPageFixture } from "./fixtures/task-pages.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture,chromeAvailable,until,pause } from './helpers/browser.mjs';
@@ -14,6 +16,8 @@ test('discussion loads, mentions exact members, deduplicates retries, edits and 
  if(method==='PATCH'){window.comments=window.comments.map(c=>({...c,body:body.body,version:2}));return Response.json(window.comments[0])}
  window.comments=window.comments.map(c=>({...c,body:null,deletedAt:at,version:3}));return new Response(null,{status:204});
  };
+ ${taskPageFixture}
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.scope=(id=org,author=user)=>root.render(<div className="dashboard"><main style={{padding:20,width:'100%'}}><TaskDiscussion key={id+author} organizationId={id} projectId={project} taskId={task} userId={author} members={[{id:user,fullName:'Author',role:'OWNER'},{id:other,fullName:'Teammate',role:'MEMBER'}]} onPending={v=>window.pendingState=v}/></main></div>);window.scope();
  `);
  const click=async label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
@@ -42,6 +46,8 @@ test('notification bell counts, marks read, navigates to exact task and restores
  import React from 'react';import {createRoot} from 'react-dom/client';import {NotificationBell} from '@/components/notification-bell';
  const org='11111111-1111-4111-8111-111111111111';window.read=false;window.fail=0;window.writes=[];
  window.fetch=async(url,options={})=>{if(options.method==='PATCH'){window.writes.push(url);if(window.fail)return Response.json({}, {status:window.fail});window.read=true;return new Response(null,{status:204})}if(url.includes('unread-count'))return Response.json({count:window.read?0:1});return Response.json({items:[{id:'44444444-4444-4444-8444-444444444444',organizationId:org,projectId:'22222222-2222-4222-8222-222222222222',taskId:'33333333-3333-4333-8333-333333333333',kind:'MENTION',createdAt:'2026-11-11T00:00:00Z',readAt:window.read?'2026-11-11T01:00:00Z':null}],nextCursor:null})};
+ ${taskPageFixture}
+ ${collectionPageFixture}
  createRoot(document.getElementById('root')).render(<div className="dashboard"><NotificationBell organizationId={org}/></div>);
  `);
  await until(()=>evaluate(`document.querySelector('.notification-bell')?.getAttribute('aria-label')==='Notifications, 1 unread'`),'unread count missing');
@@ -62,7 +68,9 @@ test('discussion preserves loading, author restrictions, older pages and authori
  const org='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',task='33333333-3333-4333-8333-333333333333',user='44444444-4444-4444-8444-444444444444',other='55555555-5555-4555-8555-555555555555',at='2026-11-11T00:00:00Z';
  window.reads=[];window.fail=0;window.delay=true;window.finish=[];window.failWrite=false;window.writeStatus=403;window.version=1;
  const make=(id,author=user)=>({id,organizationId:org,taskId:task,authorId:author,authorName:author===user?'You':'Another member',body:window.version===1?'A plain comment':'Latest server text',version:window.version,createdAt:at,updatedAt:at,deletedAt:null});
- window.fetch=async(url,options={})=>{window.reads.push(url);if(options.method)return Response.json({}, {status:window.writeStatus});if(window.fail)return Response.json({}, {status:window.fail});const page={items:url.includes('/activity')?[]:url.includes('before=')?[make('77777777-7777-4777-8777-777777777777')]:[make('66666666-6666-4666-8666-666666666666',other)],nextCursor:url.includes('/activity')||url.includes('before=')?null:'YWJj'};if(window.delay)return new Promise(resolve=>window.finish.push(()=>resolve(Response.json(page))));return Response.json(page)};
+ window.fetch=async(url,options={})=>{window.reads.push(url);if(url.includes('/members'))return Response.json([]);if(options.method)return Response.json({}, {status:window.writeStatus});if(window.fail)return Response.json({}, {status:window.fail});const page={items:url.includes('/activity')?[]:url.includes('before=')?[make('77777777-7777-4777-8777-777777777777')]:[make('66666666-6666-4666-8666-666666666666',other)],nextCursor:url.includes('/activity')||url.includes('before=')?null:'YWJj'};if(window.delay)return new Promise(resolve=>window.finish.push(()=>resolve(Response.json(page))));return Response.json(page)};
+ ${taskPageFixture}
+ ${collectionPageFixture}
  createRoot(document.getElementById('root')).render(<div className="dashboard"><main style={{width:'100%',padding:20}}><TaskDiscussion organizationId={org} projectId={project} taskId={task} userId={user} members={[]} onPending={()=>{}}/></main></div>);
  `);
  await until(()=>evaluate('window.finish?.length===2'),'loading requests missing');assert.ok(await evaluate('document.body.textContent.includes("Loading comments")'));
@@ -92,6 +100,8 @@ test('notification deep links resolve only authorized projects and return cleanl
  const p={id:project,organizationId:org,name:'Linked project',description:null,status:'ACTIVE',createdBy:user,createdAt:at,updatedAt:at};
  const data={id:task,organizationId:org,projectId:project,title:'Linked task',description:null,status:'TODO',priority:'MEDIUM',dueDate:null,assigneeId:null,createdBy:user,createdAt:at,updatedAt:at};
  window.fetch=async url=>url.endsWith('/projects')?Response.json([p]):url.endsWith('/members')?Response.json([{id:user,fullName:'Member',role:'MEMBER'}]):url.endsWith('/tasks')?Response.json([data]):url.endsWith('/'+task)?Response.json(data):Response.json({items:[],nextCursor:null});
+ ${taskPageFixture}
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.renderProjects=(id=project)=>root.render(<div className="dashboard"><main style={{padding:20,width:'100%'}}><ProjectsPanel key={id} organization={{id:org,name:'Workspace',slug:'workspace',membershipRole:'MEMBER'}} currentUserId={user} initialProjectId={id} initialTaskId={task}/></main></div>);window.renderProjects();
  `);
  await until(()=>evaluate('!!document.querySelector("dialog .task-form")'),'linked task did not open');assert.equal(await evaluate('document.querySelector("dialog input").value'),'Linked task');

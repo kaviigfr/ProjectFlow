@@ -1,5 +1,7 @@
 package com.projectflow.backend.organization;
 
+import com.projectflow.backend.pagination.*;
+
 import java.util.*;
 import com.projectflow.backend.api.ApiException;
 import com.projectflow.backend.user.UserService;
@@ -22,14 +24,24 @@ public class OrganizationService {
         organizations.addOwner(organization.id(), user);
         return organization;
     }
-    @Transactional(readOnly = true)
-    public List<OrganizationSummary> list(UUID user) { return organizations.list(user); }
-    @Transactional(readOnly = true)
-    public List<OrganizationMember> members(UUID organization, UUID user) {
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public CollectionPage<OrganizationSummary> list(UUID user, CollectionRequest request) { return organizations.list(user,request); }
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public OrganizationRepository.Members members(UUID organization, UUID user, CollectionRequest request) {
         get(organization, user);
-        return organizations.members(organization);
+        return organizations.members(organization,request);
     }
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public OrganizationMember member(UUID organization,UUID user,UUID id) {
+        get(organization,user);
+        return organizations.member(organization,id).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"MEMBER_NOT_FOUND","Member not found."));
+    }
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public OrganizationSummary summary(UUID id,UUID user) {
+        var organization=get(id,user);
+        return OrganizationSummary.from(organization,organizations.member(id,user).orElseThrow().role());
+    }
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Organization get(UUID id, UUID user) {
         return organizations.findForMember(id, user).orElseThrow(() ->
                 new ApiException(HttpStatus.NOT_FOUND, "ORGANIZATION_NOT_FOUND", "Organization not found."));

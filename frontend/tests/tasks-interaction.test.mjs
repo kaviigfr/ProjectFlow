@@ -1,3 +1,5 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
+import { taskPageFixture } from "./fixtures/task-pages.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { browserFixture, chromeAvailable, until, pause } from "./helpers/browser.mjs";
@@ -24,7 +26,9 @@ test("Kanban forms, keyboard and drag moves, permissions, failures and scope res
       if(method==='POST'){const created={...task,...fields,id:'66666666-6666-4666-8666-666666666666'};window.data.push(created);return Response.json(created,{status:201});}
       const current=window.data.find(t=>url.endsWith('/'+t.id));Object.assign(current,fields);return Response.json(current);
     };
-    const root=createRoot(document.getElementById('root'));
+    ${taskPageFixture}
+ ${collectionPageFixture}
+ const root=createRoot(document.getElementById('root'));
     window.testScope=(role='OWNER',scopeOrg=org,scopeProject=project)=>root.render(<StrictMode><div className='dashboard'><TaskBoard key={scopeOrg+scopeProject+role} organization={{id:scopeOrg,name:'Test workspace',slug:'test',membershipRole:role}} project={{id:scopeProject,organizationId:scopeOrg,name:'Test project',description:null,status:'ACTIVE',createdBy:user,createdAt:task.createdAt,updatedAt:task.updatedAt}} currentUserId={user} onBack={()=>{}} onProjectDetails={()=>{}} /></div></StrictMode>);
     window.testScope();
   `);

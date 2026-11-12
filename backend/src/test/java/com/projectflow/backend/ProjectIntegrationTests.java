@@ -96,10 +96,10 @@ class ProjectIntegrationTests {
         assertEquals(admin, jdbc.queryForObject("SELECT created_by FROM projectflow.projects WHERE id = ?", UUID.class, adminProject));
     }
     @Test void memberCanReadAndListButCannotCreateOrUpdate() throws Exception {
-        mvc.perform(get(base()).with(as(member))).andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get(base()).with(as(member))).andExpect(status().isOk()).andExpect(content().json("{\"items\":[],\"nextCursor\":null,\"totalCount\":0}"));
         UUID id = create();
         mvc.perform(get(base()).with(as(member))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(id.toString()));
+                .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id.toString()));
         mvc.perform(get(base() + "/" + id).with(as(member))).andExpect(status().isOk());
         mvc.perform(post(base()).with(as(member)).contentType("application/json").content("{\"name\":\"Denied\"}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PROJECT_WRITE_FORBIDDEN"));
@@ -135,8 +135,8 @@ class ProjectIntegrationTests {
             mvc.perform(get(base() + "/" + other).with(as(user))).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PROJECT_NOT_FOUND"));
             mvc.perform(patch(base() + "/" + other).with(as(user)).contentType("application/json").content("{\"name\":\"Leaked\"}"))
                     .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PROJECT_NOT_FOUND"));
-            mvc.perform(get(base()).with(as(user))).andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].id").value(first.toString()));
+            mvc.perform(get(base()).with(as(user))).andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].id").value(first.toString()));
         }
         mvc.perform(get(base(otherOrganization) + "/" + first).with(as(owner))).andExpect(status().isNotFound());
         assertEquals("Private Other Project", jdbc.queryForObject("SELECT name FROM projectflow.projects WHERE id = ?", String.class, other));

@@ -10,3 +10,5 @@ async function handle(request: Request, context: Context) {
 }
 export const PATCH = handle;
 export const DELETE = handle;
+
+export const GET = handle;

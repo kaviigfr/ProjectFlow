@@ -1,5 +1,7 @@
 package com.projectflow.backend.analytics;
 
+import com.projectflow.backend.pagination.*;
+
 import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,7 +25,7 @@ public class AnalyticsService {
         List<SprintResult> recentSprints, Double averageVelocity, long velocitySampleSize) {}
     public record Member(UUID userId, String fullName, long totalTasks, long completedTasks, long activeTasks,
         long estimatedActiveTasks, Long remainingStoryPoints) {}
-    public record Workload(UUID organizationId, UUID projectId, long unassignedTasks, long unassignedOpenTasks, List<Member> members) {}
+    public record Workload(UUID organizationId, UUID projectId, long unassignedTasks, long unassignedOpenTasks, List<Member> items, String nextCursor, long totalCount) {}
     private final JdbcTemplate jdbc;
     private final ProjectRepository projects;
     public AnalyticsService(JdbcTemplate jdbc, ProjectRepository projects) { this.jdbc=jdbc; this.projects=projects; }
@@ -65,20 +67,27 @@ public class AnalyticsService {
             """,(r,n)->new Active(r.getObject("id",UUID.class),r.getString("name"),r.getLong("total"),r.getLong("done"),percentage(r.getLong("done"),r.getLong("total"))),org,project);
         return new Sprints(org,project,count,active.isEmpty()?null:active.getFirst(),ordered,average.isPresent()?Math.round(average.getAsDouble()*100)/100.0:null,recent.stream().filter(s->s.completedStoryPoints()!=null).count());
     }
-    public Workload workload(UUID org, UUID project, UUID user) {
+    public Workload workload(UUID org, UUID project, UUID user, CollectionRequest request) {
         scope(org,project,user);
-        var members=jdbc.query("""
-            SELECT u.id,u.full_name,count(*) AS total,count(*) FILTER (WHERE t.status='DONE') AS done,
-              count(*) FILTER (WHERE t.status<>'DONE') AS active,
-              count(t.story_points) FILTER (WHERE t.status<>'DONE') AS estimated,
-              sum(t.story_points) FILTER (WHERE t.status<>'DONE') AS points
-            FROM projectflow.tasks t JOIN projectflow.organization_memberships m ON m.organization_id=t.organization_id AND m.user_id=t.assignee_id
-            JOIN projectflow.app_users u ON u.id=m.user_id
-            WHERE t.organization_id=? AND t.project_id=? GROUP BY u.id ORDER BY u.full_name,u.id
-            """,(r,n)->new Member(r.getObject("id",UUID.class),r.getString("full_name"),r.getLong("total"),r.getLong("done"),r.getLong("active"),r.getLong("estimated"),r.getObject("points",Long.class)),org,project);
-        return jdbc.queryForObject("""
-            SELECT count(*) AS total,count(*) FILTER (WHERE status<>'DONE') AS active
-            FROM projectflow.tasks WHERE organization_id=? AND project_id=? AND assignee_id IS NULL
-            """,(r,n)->new Workload(org,project,r.getLong("total"),r.getLong("active"),members),org,project);
+        var scope=new CursorScope("workload",CursorScope.Order.NAME_ASC,Map.of("organization",org.toString(),"project",project.toString()));
+        var at=(CursorCodec.NamePosition)CursorCodec.decode(request.cursor(),scope);
+        String eligible=" FROM projectflow.organization_memberships m JOIN projectflow.app_users u ON u.id=m.user_id WHERE m.organization_id=? AND EXISTS (SELECT 1 FROM projectflow.tasks t WHERE t.organization_id=m.organization_id AND t.project_id=? AND t.assignee_id=u.id)";
+        var args=new ArrayList<Object>(List.of(org,project));String boundary="";
+        if(at!=null){boundary=" AND (u.full_name,u.id)>(?,?)";args.add(at.name());args.add(at.id());}
+        args.add(request.page().fetchLimit());
+        record Person(UUID id,String name){}
+        var rows=jdbc.query("SELECT u.id,u.full_name"+eligible+boundary+" ORDER BY u.full_name,u.id LIMIT ?",(r,n)->new Person(r.getObject("id",UUID.class),r.getString("full_name")),args.toArray());
+        var page=Page.fromFetched(rows,request.page(),v->CursorCodec.encode(scope,new CursorCodec.NamePosition(v.name(),v.id())));
+        var aggregates=new HashMap<UUID,Member>();
+        if(!page.items().isEmpty()) {
+            var aggregateArgs=new ArrayList<Object>(List.of(org,project));page.items().forEach(v->aggregateArgs.add(v.id()));
+            String ids=String.join(",",Collections.nCopies(page.items().size(),"?"));
+            jdbc.query("SELECT assignee_id,count(*) AS total,count(*) FILTER(WHERE status='DONE') AS done,count(*) FILTER(WHERE status<>'DONE') AS active,count(story_points) FILTER(WHERE status<>'DONE') AS estimated,sum(story_points) FILTER(WHERE status<>'DONE') AS points FROM projectflow.tasks WHERE organization_id=? AND project_id=? AND assignee_id IN ("+ids+") GROUP BY assignee_id",
+                r->{UUID id=r.getObject("assignee_id",UUID.class);aggregates.put(id,new Member(id,"",r.getLong("total"),r.getLong("done"),r.getLong("active"),r.getLong("estimated"),r.getObject("points",Long.class)));},aggregateArgs.toArray());
+        }
+        var members=page.items().stream().map(v->{var m=aggregates.get(v.id());return new Member(v.id(),v.name(),m.totalTasks(),m.completedTasks(),m.activeTasks(),m.estimatedActiveTasks(),m.remainingStoryPoints());}).toList();
+        long total=jdbc.queryForObject("SELECT count(*)"+eligible,Long.class,org,project);
+        return jdbc.queryForObject("SELECT count(*) AS total,count(*) FILTER(WHERE status<>'DONE') AS active FROM projectflow.tasks WHERE organization_id=? AND project_id=? AND assignee_id IS NULL",
+            (r,n)->new Workload(org,project,r.getLong("total"),r.getLong("active"),members,page.nextCursor(),total),org,project);
     }
 }

@@ -1,16 +1,18 @@
+import { memberPage } from "./fixtures/collection-pages.mjs";
+import { taskPage } from "./fixtures/task-pages.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateTaskInput, buildTaskPatch, canMoveTask, parseTask, parseMembers, TASK_STATUSES, TASK_PRIORITIES } from "../src/lib/tasks.ts";
 import { proxyTasks } from "../src/lib/task-proxy.ts";
 const org = "11111111-1111-4111-8111-111111111111", project = "22222222-2222-4222-8222-222222222222", id = "33333333-3333-4333-8333-333333333333", user = "44444444-4444-4444-8444-444444444444", other = "55555555-5555-4555-8555-555555555555";
 const secret = "FAKE_SECRET_NEVER_RETURN";
-const task = { id, organizationId: org, projectId: project, title: "Test task", description: "Context", status: "BACKLOG", priority: "MEDIUM", dueDate: "2027-02-28", assigneeId: user, createdBy: user, createdAt: "2026-11-10T00:00:00Z", updatedAt: "2026-11-10T00:00:00Z" };
+const task = { id, organizationId: org, projectId: project, title: "Test task", description: "Context", sprintId: null, storyPoints: null, status: "BACKLOG", priority: "MEDIUM", dueDate: "2027-02-28", assigneeId: user, createdBy: user, createdAt: "2026-11-10T00:00:00Z", updatedAt: "2026-11-10T00:00:00Z" };
 const draft = { title: task.title, description: task.description, status: task.status, priority: task.priority, dueDate: task.dueDate, assigneeId: task.assigneeId };
 const scope = { organizationId: org, projectId: project };
 function request(method = "GET", body, headers = {}) {
   return new Request("http://localhost:3000/api/tasks", { method, headers: { origin: "http://localhost:3000", "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
-function setup(response = [task], status = 200, overrides = {}) {
+function setup(response = taskPage([task], org, project), status = 200, overrides = {}) {
   const calls = [];
   const dependencies = { verifiedSession: async () => ({ user: { id: user }, accessToken: secret }), siteUrl: "http://localhost:3000", apiUrl: "http://localhost:8080/",
     fetch: async (...args) => { calls.push(args); return Response.json(response, { status, headers: { "set-cookie": secret } }); }, ...overrides };
@@ -37,9 +39,9 @@ test("movement permissions require manager or the current assigned MEMBER", () =
   assert.equal(canMoveTask({ ...task, assigneeId: null }, "MEMBER", user), false);
 });
 test("GET forwards JWT server-side with full scope and filters sensitive response fields", async () => {
-  const { dependencies, calls } = setup([{ ...task, token: secret }]);
+  const { dependencies, calls } = setup(taskPage([{ ...task, token: secret }], org, project));
   const response = await proxyTasks(request(), scope, dependencies);
-  assert.equal(response.status, 200); assert.deepEqual(await response.json(), [task]);
+  assert.equal(response.status, 200); assert.deepEqual(await response.json(), taskPage([task], org, project));
   assert.equal(response.headers.get("set-cookie"), null); assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(calls[0][0], `http://localhost:8080/api/v1/organizations/${org}/projects/${project}/tasks`);
   assert.deepEqual(calls[0][1].headers, { Authorization: `Bearer ${secret}` });
@@ -58,8 +60,8 @@ test("POST and PATCH forward only task fields and preserve status-only and null 
 });
 test("member directory is read-only, authenticated, and allowlisted", async () => {
   const fixture = { id: user, fullName: "Test member", role: "MEMBER" };
-  const { dependencies, calls } = setup([{ ...fixture, email: secret }]);
-  assert.deepEqual(await (await proxyTasks(request(), { organizationId: org, members: true }, dependencies)).json(), [fixture]);
+  const { dependencies, calls } = setup(memberPage([{ ...fixture, email: secret }]));
+  assert.deepEqual(await (await proxyTasks(request(), { organizationId: org, members: true }, dependencies)).json(), memberPage([fixture]));
   assert.equal(calls[0][0], `http://localhost:8080/api/v1/organizations/${org}/members`);
   assert.equal((await proxyTasks(request("POST", {}), { organizationId: org, members: true }, dependencies)).status, 405);
   assert.equal(parseMembers([{ ...fixture, role: "SUPERUSER" }]), null);

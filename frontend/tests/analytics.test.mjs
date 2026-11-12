@@ -12,13 +12,13 @@ test('analytics DTOs allowlist fields and preserve missing estimates versus zero
  }
  const zero={...sprints,recentSprints:sprints.recentSprints.map(s=>({...s,completedStoryPoints:0})),averageVelocity:0};assert.equal(parseSprintAnalytics(zero,org,project).averageVelocity,0);
  const missing={...sprints,recentSprints:sprints.recentSprints.map(s=>({...s,scopeStoryPoints:null,completedStoryPoints:null})),averageVelocity:null,velocitySampleSize:0};assert.equal(parseSprintAnalytics(missing,org,project).averageVelocity,null);
- const member={...workload.members[0],email:'secret'};assert.equal('email' in parseWorkload({...workload,members:[member]},org,project).members[0],false);
+ const member={...workload.items[0],email:'secret'};assert.equal('email' in parseWorkload({...workload,items:[member]},org,project).items[0],false);
 });
 test('invalid aggregates, duplicate members, impossible counts and velocities fail closed',()=>{
  for(const patch of [{totalTasks:-1},{completedTasks:6},{completionPercentage:41},{totalStoryPoints:NaN},{estimatedTasks:0},{inProgressTasks:99},{overdueTasks:4},{asOfDate:'bad'}])assert.equal(parseOverview({...overview,...patch},org,project),null);
  for(const patch of [{averageVelocity:99},{velocitySampleSize:0},{completedSprints:7},{recentSprints:[...sprints.recentSprints,...sprints.recentSprints]},{activeSprint:{...sprints.activeSprint,id:sprints.recentSprints[0].id}}])assert.equal(parseSprintAnalytics({...sprints,...patch},org,project),null);
- assert.equal(parseWorkload({...workload,members:[...workload.members,...workload.members]},org,project),null);
- assert.equal(parseWorkload({...workload,members:[{...workload.members[0],remainingStoryPoints:null}]},org,project),null);
+ assert.equal(parseWorkload({...workload,items:[...workload.items,...workload.items]},org,project),null);
+ assert.equal(parseWorkload({...workload,items:[{...workload.items[0],remainingStoryPoints:null}]},org,project),null);
 });
 test('analytics proxies forward server JWT and return scoped private allowlisted responses',async()=>{
  for(const [kind,value] of [['overview',overview],['sprints',sprints],['workload',workload]]) {

@@ -1,10 +1,16 @@
 package com.projectflow.backend.sprint;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.transaction.annotation.Isolation;
+
 import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import com.projectflow.backend.pagination.*;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.http.HttpStatus;
 import com.projectflow.backend.api.ApiException;
 import com.projectflow.backend.project.ProjectRepository;
@@ -52,12 +58,61 @@ public class SprintService {
     private void dates(String name,String goal,LocalDate start,LocalDate end) {
         if (name==null || name.isBlank() || name.length()>150 || (goal!=null && goal.length()>2000) || start==null || end==null || start.getYear()<1 || start.getYear()>9999 || end.getYear()<1 || end.getYear()>9999 || end.isBefore(start)) throw error(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
     }
-    @Transactional(readOnly=true) public List<Sprint> list(UUID org,UUID project,UUID user) { scope(org,project,user,false);return jdbc.query(SELECT+" GROUP BY s.id ORDER BY s.created_at,s.id",MAPPER,org,project); }
+    public record Listing(UUID organizationId,UUID projectId,List<String> statuses,List<Sprint> items,String nextCursor,UUID activeSprintId) {}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Listing list(UUID org,UUID project,UUID user,SprintListRequest input) {
+        scope(org,project,user,false);
+        var cursorScope=new CursorScope("sprints",CursorScope.Order.CREATED_ASC,Map.of(
+                "organizationId",org.toString(),"projectId",project.toString(),"statuses",String.join(",",input.statuses())));
+        var position=(CursorCodec.TimestampPosition)CursorCodec.decode(input.cursor(),cursorScope);
+        var args=new ArrayList<Object>(List.of(org,project));
+        String placeholders=String.join(",",Collections.nCopies(input.statuses().size(),"?"));
+        args.addAll(input.statuses());
+        String where=" WHERE s.organization_id=? AND s.project_id=? AND s.status IN ("+placeholders+")";
+        if(position!=null) { where+=" AND (s.created_at,s.id) > (?,?)";args.add(position.at());args.add(position.id()); }
+        args.add(input.page().fetchLimit());
+        // Metadata only: no task join for the lookahead or off-page sprints.
+        var metadata=jdbc.query("""
+            SELECT s.*,COALESCE(s.snapshot_total_tasks,0) AS total_tasks,
+              COALESCE(s.snapshot_completed_tasks,0) AS done_tasks,
+              COALESCE(s.snapshot_total_points,0) AS total_points,
+              COALESCE(s.snapshot_completed_points,0) AS done_points FROM projectflow.sprints s
+            """+where+" ORDER BY s.created_at,s.id LIMIT ?",MAPPER,args.toArray());
+        var page=Page.fromFetched(metadata,input.page(),row->CursorCodec.encode(cursorScope,new CursorCodec.TimestampPosition(row.createdAt(),row.id())));
+        var liveIds=page.items().stream().filter(row->!row.status().equals("COMPLETED")).map(Sprint::id).toList();
+        var progress=new HashMap<UUID,Progress>();
+        if(!liveIds.isEmpty()) {
+            var taskArgs=new ArrayList<Object>(List.of(org,project));taskArgs.addAll(liveIds);
+            String ids=String.join(",",Collections.nCopies(liveIds.size(),"?"));
+            jdbc.query("""
+                SELECT sprint_id,count(*) AS total,count(*) FILTER (WHERE status='DONE') AS done,
+                  COALESCE(sum(story_points),0) AS points,COALESCE(sum(story_points) FILTER (WHERE status='DONE'),0) AS done_points
+                FROM projectflow.tasks WHERE organization_id=? AND project_id=? AND sprint_id IN (
+                """+ids+") GROUP BY sprint_id",r->{
+                    long total=r.getLong("total"),done=r.getLong("done"),points=r.getLong("points"),donePoints=r.getLong("done_points");
+                    progress.put(r.getObject("sprint_id",UUID.class),new Progress(total,done,total-done,points,donePoints,points-donePoints,total==0?0:Math.round(done*10000.0/total)/100.0));
+                },taskArgs.toArray());
+        }
+        var empty=new Progress(0,0,0,0,0,0,0);
+        var items=page.items().stream().map(row->withProgress(row,row.status().equals("COMPLETED")?row.progress():progress.getOrDefault(row.id(),empty))).toList();
+        return new Listing(org,project,input.statuses(),items,page.nextCursor(),tasks.activeSprint(org,project).orElse(null));
+    }
+    private Sprint withProgress(Sprint row,Progress progress) {
+        return new Sprint(row.id(),row.organizationId(),row.projectId(),row.name(),row.goal(),row.startDate(),row.endDate(),row.status(),row.createdBy(),row.createdAt(),row.updatedAt(),row.startedAt(),row.completedAt(),progress);
+    }
     @Transactional(readOnly=true) public Sprint get(UUID org,UUID project,UUID id,UUID user) { scope(org,project,user,false);return find(org,project,id); }
-    @Transactional(readOnly=true) public List<Task> backlog(UUID org,UUID project,UUID user) { scope(org,project,user,false);return tasks.list(org,project).stream().filter(t->t.sprintId()==null).toList(); }
-    @Transactional(readOnly=true) public List<History> history(UUID org,UUID project,UUID id,UUID user) {
-        scope(org,project,user,false);find(org,project,id);
-        return jdbc.query("SELECT * FROM projectflow.sprint_history WHERE organization_id=? AND project_id=? AND sprint_id=? ORDER BY created_at,id",(r,n)->new History(r.getObject("id",UUID.class),r.getObject("sprint_id",UUID.class),r.getObject("actor_id",UUID.class),r.getString("action"),r.getString("unfinished_action"),r.getObject("destination_sprint_id",UUID.class),r.getLong("moved_tasks"),r.getObject("created_at",OffsetDateTime.class)),org,project,id);
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public CollectionPage<History> history(UUID org,UUID project,UUID id,UUID user,CollectionRequest request) {
+        scope(org,project,user,false);
+        // Parent existence only: history authorization must not aggregate current sprint tasks.
+        if(jdbc.query("SELECT 1 FROM projectflow.sprints WHERE organization_id=? AND project_id=? AND id=?",(r,n)->1,org,project,id).isEmpty()) throw error(HttpStatus.NOT_FOUND,"SPRINT_NOT_FOUND");
+        var scope=new CursorScope("sprint-history",CursorScope.Order.CREATED_ASC,Map.of("organization",org.toString(),"project",project.toString(),"sprint",id.toString()));
+        var at=(CursorCodec.TimestampPosition)CursorCodec.decode(request.cursor(),scope);
+        var args=new ArrayList<Object>(List.of(org,project,id));String boundary="";
+        if(at!=null){boundary=" AND (created_at,id)>(?,?)";args.add(at.at());args.add(at.id());}
+        args.add(request.page().fetchLimit());
+        var rows=jdbc.query("SELECT * FROM projectflow.sprint_history WHERE organization_id=? AND project_id=? AND sprint_id=?"+boundary+" ORDER BY created_at,id LIMIT ?",(r,n)->new History(r.getObject("id",UUID.class),r.getObject("sprint_id",UUID.class),r.getObject("actor_id",UUID.class),r.getString("action"),r.getString("unfinished_action"),r.getObject("destination_sprint_id",UUID.class),r.getLong("moved_tasks"),r.getObject("created_at",OffsetDateTime.class)),args.toArray());
+        return new CollectionPage<>(Page.fromFetched(rows,request.page(),v->CursorCodec.encode(scope,new CursorCodec.TimestampPosition(v.createdAt(),v.id()))),jdbc.queryForObject("SELECT count(*) FROM projectflow.sprint_history WHERE organization_id=? AND project_id=? AND sprint_id=?",Long.class,org,project,id));
     }
     @Transactional public Sprint create(UUID org,UUID project,UUID user,String name,String goal,LocalDate start,LocalDate end) {
         scope(org,project,user,true);dates(name,goal,start,end);

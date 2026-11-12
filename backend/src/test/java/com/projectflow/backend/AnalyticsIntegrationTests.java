@@ -103,7 +103,7 @@ class AnalyticsIntegrationTests {
             .andExpect(jsonPath("$.completedSprints").value(0)).andExpect(jsonPath("$.activeSprint").isEmpty())
             .andExpect(jsonPath("$.averageVelocity").isEmpty()).andExpect(jsonPath("$.recentSprints").isEmpty());
         mvc.perform(get(analytics("workload")).with(as(admin))).andExpect(status().isOk())
-            .andExpect(jsonPath("$.members").isEmpty()).andExpect(jsonPath("$.unassignedTasks").value(0));
+            .andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.unassignedTasks").value(0));
         create(owner,"{\"title\":\"No estimate\"}");
         mvc.perform(get(analytics("overview")).with(as(member))).andExpect(status().isOk())
             .andExpect(jsonPath("$.estimatedTasks").value(0)).andExpect(jsonPath("$.totalStoryPoints").isEmpty());
@@ -132,14 +132,14 @@ class AnalyticsIntegrationTests {
         create(owner,"{\"title\":\"Unassigned\"}");
         jdbc.update("INSERT INTO projectflow.tasks(organization_id,project_id,title,created_by,assignee_id) VALUES (?,?,'Sibling',?,?)",organization,siblingProject,owner,admin);
         mvc.perform(get(analytics("workload")).with(as(member))).andExpect(status().isOk())
-            .andExpect(jsonPath("$.members.length()").value(1)).andExpect(jsonPath("$.members[0].userId").value(member.toString()))
-            .andExpect(jsonPath("$.members[0].totalTasks").value(2)).andExpect(jsonPath("$.members[0].completedTasks").value(1))
-            .andExpect(jsonPath("$.members[0].activeTasks").value(1)).andExpect(jsonPath("$.members[0].remainingStoryPoints").value(5))
-            .andExpect(jsonPath("$.members[0].estimatedActiveTasks").value(1)).andExpect(jsonPath("$.members[0].email").doesNotExist())
+            .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].userId").value(member.toString()))
+            .andExpect(jsonPath("$.items[0].totalTasks").value(2)).andExpect(jsonPath("$.items[0].completedTasks").value(1))
+            .andExpect(jsonPath("$.items[0].activeTasks").value(1)).andExpect(jsonPath("$.items[0].remainingStoryPoints").value(5))
+            .andExpect(jsonPath("$.items[0].estimatedActiveTasks").value(1)).andExpect(jsonPath("$.items[0].email").doesNotExist())
             .andExpect(jsonPath("$.unassignedTasks").value(1));
         jdbc.update("UPDATE projectflow.tasks SET story_points=NULL WHERE id=?",first);
         mvc.perform(get(analytics("workload")).with(as(member))).andExpect(status().isOk())
-            .andExpect(jsonPath("$.members[0].remainingStoryPoints").isEmpty());
+            .andExpect(jsonPath("$.items[0].remainingStoryPoints").isEmpty());
     }
     private UUID sprint(String name,int total,int done,int points,int completed) {
         UUID id=UUID.randomUUID();

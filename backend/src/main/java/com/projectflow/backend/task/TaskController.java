@@ -20,8 +20,9 @@ public class TaskController {
         return ResponseEntity.created(URI.create("/api/v1/organizations/" + organizationId + "/projects/" + projectId + "/tasks/" + task.id())).body(task);
     }
     @GetMapping
-    public List<Task> list(@PathVariable UUID organizationId, @PathVariable UUID projectId, @AuthenticationPrincipal Jwt jwt) {
-        return tasks.list(organizationId, projectId, UUID.fromString(jwt.getSubject()));
+    public TaskService.Listing list(@PathVariable UUID organizationId, @PathVariable UUID projectId, @AuthenticationPrincipal Jwt jwt,
+                                    @RequestParam org.springframework.util.MultiValueMap<String,String> query) {
+        return tasks.listPage(organizationId, projectId, UUID.fromString(jwt.getSubject()),TaskListRequest.parse(query,false),false);
     }
     @GetMapping("/{taskId}")
     public Task get(@PathVariable UUID organizationId, @PathVariable UUID projectId, @PathVariable UUID taskId, @AuthenticationPrincipal Jwt jwt) {

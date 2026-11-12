@@ -1,3 +1,5 @@
+import { collectionPage } from "./fixtures/collection-pages.mjs";
+import { taskPage, sprintPage } from "./fixtures/task-pages.mjs";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {parseSprint,parseProgress,parseHistory,validateSprintInput} from '../src/lib/sprints.ts';
@@ -24,15 +26,15 @@ test('progress and scoped sprint/history responses are validated and stripped',(
  assert.deepEqual(parseTask(task,org,project),task);assert.equal(parseTask({...task,storyPoints:4},org,project),null);assert.equal(parseTask({...task,sprintId:'bad'},org,project),null);
 });
 test('sprint list and create forward verified JWT and scoped allowlisted fields without cache or redirects',async()=>{
- const d=deps([sprint]);const r=await proxySprints(req(),scope,d);assert.deepEqual(await r.json(),[sprint]);assert.equal(d.calls[0].url,`http://backend/api/v1/organizations/${org}/projects/${project}/sprints`);assert.equal(d.calls[0].options.headers.Authorization,'Bearer server-token');assert.equal(d.calls[0].options.cache,'no-store');assert.equal(d.calls[0].options.redirect,'error');
+ const d=deps(sprintPage([sprint],org,project));const r=await proxySprints(req(),scope,d);assert.deepEqual(await r.json(),sprintPage([sprint],org,project));assert.equal(d.calls[0].url,`http://backend/api/v1/organizations/${org}/projects/${project}/sprints`);assert.equal(d.calls[0].options.headers.Authorization,'Bearer server-token');assert.equal(d.calls[0].options.cache,'no-store');assert.equal(d.calls[0].options.redirect,'error');
  const input={name:'Sprint',goal:null,startDate:'2027-01-01',endDate:'2027-01-14'},c=deps(sprint,201);assert.equal((await proxySprints(req('POST',input),scope,c)).status,201);assert.deepEqual(JSON.parse(c.calls[0].options.body),input);
 });
 test('start, completion, partial planning, progress, history and backlog use correct paths',async()=>{
  for(const action of ['start','complete']){const d=deps(sprint);const r=await proxySprints(req('POST',action==='complete'?{unfinishedAction:'BACKLOG'}:undefined),{...scope,sprintId:id,action},d);assert.equal(r.status,200);assert.ok(d.calls[0].url.endsWith(`/sprints/${id}/${action}`));if(action==='start')assert.equal(d.calls[0].options.body,undefined)}
  const d=deps({...task,sprintId:id,storyPoints:5});assert.equal((await proxySprints(req('PATCH',{storyPoints:5}),{...scope,action:'planning',taskId},d)).status,200);assert.deepEqual(JSON.parse(d.calls[0].options.body),{storyPoints:5});
  assert.deepEqual(await(await proxySprints(req(),{...scope,action:'progress',sprintId:id},deps(progress))).json(),progress);
- assert.deepEqual(await(await proxySprints(req(),{...scope,action:'history',sprintId:id},deps([]))).json(),[]);
- assert.deepEqual(await(await proxySprints(req(),{...scope,action:'backlog'},deps([task]))).json(),[task]);assert.equal((await proxySprints(req(),{...scope,action:'backlog'},deps([{...task,sprintId:id}]))).status,502);
+ assert.deepEqual(await(await proxySprints(req(),{...scope,action:'history',sprintId:id},deps(collectionPage([])))).json(),collectionPage([]));
+ assert.deepEqual(await(await proxySprints(req(),{...scope,action:'backlog'},deps(taskPage([task],org,project,{sprint:'backlog'})))).json(),taskPage([task],org,project,{sprint:'backlog'}));assert.equal((await proxySprints(req(),{...scope,action:'backlog'},deps([{...task,sprintId:id}]))).status,502);
 });
 test('CSRF, missing auth, privileged fields and bad scope never reach upstream',async()=>{
  const cases=[[req('POST',{}, {origin:'https://evil.example'}),scope,{}],[req(),scope,{verifiedSession:async()=>null}],[req(),{...scope,projectId:'../admin'},{}],[req(),{...scope,action:'history'},{}],[req('PATCH',{storyPoints:5}),{...scope,action:'planning'},{}],[req('PATCH',{storyPoints:5,role:'OWNER'}),{...scope,action:'planning',taskId},{}],[req('POST',{name:'Sprint',startDate:'2027-01-01',endDate:'2027-01-14',createdBy:user}),scope,{}]];

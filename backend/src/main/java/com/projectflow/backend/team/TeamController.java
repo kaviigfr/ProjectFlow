@@ -1,5 +1,8 @@
 package com.projectflow.backend.team;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.util.MultiValueMap;
+
 import java.util.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -23,8 +26,8 @@ public class TeamController {
         @Override public String toString() { return "AcceptRequest[redacted]"; }
     }
     @GetMapping("/organizations/{organizationId}/invitations")
-    public List<TeamService.Invitation> list(@PathVariable UUID organizationId, @AuthenticationPrincipal Jwt jwt) {
-        return team.invitations(organizationId, user(jwt));
+    public CollectionPage<TeamService.Invitation> list(@PathVariable UUID organizationId, @AuthenticationPrincipal Jwt jwt,@RequestParam MultiValueMap<String,String> query) {
+        return team.invitations(organizationId, user(jwt),CollectionRequest.parse(query,false));
     }
     @PostMapping("/organizations/{organizationId}/invitations")
     public ResponseEntity<TeamService.Created> invite(@PathVariable UUID organizationId, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody InviteRequest input) {

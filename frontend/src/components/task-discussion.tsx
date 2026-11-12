@@ -1,4 +1,5 @@
 "use client";
+import { MemberPicker } from "./member-picker";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Member } from "@/lib/tasks";
 import { activityLabel, collaborationError, parseActivity, parseComment, parsePage, type Activity, type Comment, type Page } from "@/lib/collaboration";
@@ -85,7 +86,7 @@ export function TaskDiscussion({ organizationId, projectId, taskId, userId, memb
     if (next.length > 5000) { setError(400); return; }
     if (edit) setEditBody(next); else { setBody(next); requestId.current = null; }
   }
-  function memberSelect(edit = false) { return <label className="mention-picker">Mention a member<select aria-label={edit ? "Mention member in edit" : "Mention member"} value="" disabled={pending || members === null} onChange={event => mention(event.target.value, edit)}><option value="">Choose a workspace member</option>{members?.map(member => <option key={member.id} value={member.id}>{member.fullName} · {member.id.slice(0, 8)}</option>)}</select></label>; }
+  function memberSelect(edit = false) { return <MemberPicker organizationId={organizationId} label={edit ? "Mention member in edit" : "Mention member"} empty="Choose a workspace member" value="" disabled={pending} initial={members ?? []} onChange={value => mention(value, edit)} />; }
   function content(text: string) {
     return text.split(/(@\[[0-9a-fA-F-]{36}\])/g).map((part, index) => /^@\[[0-9a-fA-F-]{36}\]$/.test(part) ? <span className="comment-mention" key={index}>@{members?.find(m => m.id.toLowerCase() === part.slice(2, -1).toLowerCase())?.fullName || "member"}</span> : part);
   }

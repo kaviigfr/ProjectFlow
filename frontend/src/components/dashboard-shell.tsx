@@ -3,6 +3,8 @@
 import { useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useOrganizationPages } from "./use-organization-pages";
+import { CollectionControls } from "./collection-controls";
 import type { DashboardData } from "@/lib/dashboard-data";
 import { DashboardIcon as Icon } from "./dashboard-icon";
 import { LogoutButton } from "./logout-button";
@@ -33,8 +35,8 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
   const [projectsVersion, setProjectsVersion] = useState(0);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const switcherId = useId();
-  const organizations = data.organizations.status === "ready" ? data.organizations.data : [];
-  const selected = organizations.find(item => item.id === selectedId) || organizations[0];
+  const { pages: orgPages, organizations, options, error: orgError } = useOrganizationPages(data.organizations, selectedId, projectsVersion);
+  const selected = options.find(item => item.id === selectedId) || (!selectedId ? organizations[0] : undefined);
   const current = navigation.find(item => item.id === view) || navigation[0];
   const profile = data.profile.status === "ready" ? data.profile.data : null;
   const name = profile?.fullName || "Your workspace";
@@ -45,14 +47,15 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
   const workspace = <div className="workspace-switcher">
     <span className="workspace-avatar"><Icon name="workspace" /></span>
     <div><label htmlFor={switcherId}>WORKSPACE</label>
-      {organizations.length > 0 ? <select id={switcherId} value={selected?.id} onChange={event => setSelectedId(event.target.value)}>
-        {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      {options.length > 0 ? <select id={switcherId} value={selected?.id || selectedId || ""} onChange={event => setSelectedId(event.target.value)}>
+        {selectedId && !options.some(o => o.id === selectedId) && <option value={selectedId}>{orgError ? "Selected workspace unavailable" : "Loading selected workspace…"}</option>}
+        {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select> : <span className="workspace-name">{data.organizations.status === "ready" ? "No workspace yet" : "Workspace unavailable"}</span>}
     </div>
   </div>;
   const nav = <nav aria-label="Workspace navigation" className="dashboard-nav">
     <p className="nav-caption">WORKSPACE</p>
-    {navigation.map(item => <Link key={item.id} href={`/dashboard?view=${item.id}`}
+    {navigation.map(item => <Link key={item.id} href={`/dashboard?view=${item.id}${selected ? `&organizationId=${selected.id}` : ""}`}
       aria-current={current.id === item.id ? "page" : undefined}
       onClick={() => { if (mobileMenu.current) mobileMenu.current.open = false; }}>
       <Icon name={item.icon} /><span>{item.label}</span>{["tasks"].includes(item.id) && <span className="nav-dot" title="Coming soon" />}
@@ -60,7 +63,9 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
   </nav>;
   const onboarding = !expired && <>
     {data.profile.status === "missing" && <CreateProfileButton initialName={suggestedName} />}
-    {profile && data.organizations.status === "ready" && !organizations.length && <CreateOrganizationButton />}
+    <CollectionControls page={orgPages} label="organizations" />
+    {orgError && <p role="alert">The linked workspace is unavailable. Refresh to try again.</p>}
+    {profile && orgPages.data?.totalCount === 0 && <CreateOrganizationButton />}
   </>;
 
   return <div className="dashboard">
@@ -83,9 +88,10 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
       <main id="workspace-main" className="dashboard-main" tabIndex={-1}>
         <div className="mobile-workspace">{/* Native select remains keyboard accessible on mobile. */}
           <label htmlFor={`${switcherId}-mobile`}>Workspace</label>
-          <select id={`${switcherId}-mobile`} value={selected?.id || ""} disabled={!organizations.length} onChange={event => setSelectedId(event.target.value)}>
-            {!organizations.length && <option value="">{data.organizations.status === "ready" ? "No workspace yet" : "Workspace unavailable"}</option>}
-            {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <select id={`${switcherId}-mobile`} value={selected?.id || selectedId || ""} disabled={!options.length} onChange={event => setSelectedId(event.target.value)}>
+            {!options.length && <option value="">{data.organizations.status === "ready" ? "No workspace yet" : "Workspace unavailable"}</option>}
+            {selectedId && !options.some(o => o.id === selectedId) && <option value={selectedId}>{orgError ? "Selected workspace unavailable" : "Loading selected workspace…"}</option>}
+        {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </div>
         <div className="page-heading"><div><p className="dashboard-eyebrow">YOUR SPACE TO MOVE FORWARD</p><h1>{current.label}</h1><p>{current.id === "overview" ? "The essentials, without the noise. Make room for what comes next." : `Your ${current.label.toLowerCase()}, thoughtfully organized.`}</p></div>
@@ -109,7 +115,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
             </section>
             <section className="dashboard-card workspace-card"><div className="card-heading"><div><span className="section-overline">CONNECTED TO YOU</span><h2>Your workspace</h2></div><Icon name="workspace" /></div>
               <div className="workspace-identity"><span className="large-workspace-avatar"><Icon name="workspace" size={25} /></span><h3>{selected?.name || (data.organizations.status === "error" ? "Unable to load workspace" : "A fresh start")}</h3><p>{selected ? selected.slug : "Your organization will appear here after setup."}</p></div>
-              <dl className="workspace-facts"><div><dt>Application profile</dt><dd>{profile ? <><span className="status-dot" />Ready</> : data.profile.status === "missing" ? "Not created" : "Unavailable"}</dd></div><div><dt>Organizations</dt><dd>{data.organizations.status === "ready" ? organizations.length : "Unavailable"}</dd></div>{selected && <div><dt>Membership</dt><dd>{selected.membershipRole || "Verified"}</dd></div>}</dl>
+              <dl className="workspace-facts"><div><dt>Application profile</dt><dd>{profile ? <><span className="status-dot" />Ready</> : data.profile.status === "missing" ? "Not created" : "Unavailable"}</dd></div><div><dt>Organizations</dt><dd>{orgPages.data ? orgPages.data.totalCount : "Unavailable"}</dd></div>{selected && <div><dt>Membership</dt><dd>{selected.membershipRole || "Verified"}</dd></div>}</dl>
               <Link href="/dashboard?view=settings" className="quiet-link">Workspace settings <Icon name="arrow" size={15} /></Link>
             </section></div>
             <section className="dashboard-card focus-card"><div className="focus-icon"><Icon name="tasks" size={23} /></div><div><h2>A calmer way to focus.</h2><p>Assigned tasks and personal priorities will have a home here.</p></div><span className="coming-badge">Coming soon</span></section>

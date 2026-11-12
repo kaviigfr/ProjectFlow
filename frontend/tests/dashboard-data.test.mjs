@@ -1,3 +1,4 @@
+import { collectionPage } from "./fixtures/collection-pages.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadDashboard } from "../src/lib/dashboard-data.ts";
@@ -15,9 +16,9 @@ test("loads only real profile and memberships with server-side JWT, no cookies, 
   const calls = [];
   const result = await loadDashboard(session, "http://localhost:8080/", async (url, options) => {
     calls.push([url, options]);
-    return Response.json(url.endsWith("/profile") ? { ...profile, accessToken: secret } : [{ ...organization, privateData: secret }]);
+    return Response.json(url.endsWith("/profile") ? { ...profile, accessToken: secret } : collectionPage([{ ...organization, privateData: secret }]));
   });
-  assert.deepEqual(result, { profile: { status: "ready", data: profile }, organizations: { status: "ready", data: [organization] } });
+  assert.deepEqual(result, { profile: { status: "ready", data: profile }, organizations: { status: "ready", data: collectionPage([organization]) } });
   assert.equal(calls.length, 2);
   assert.deepEqual(calls.map(call => call[0]).sort(), ["http://localhost:8080/api/v1/organizations", "http://localhost:8080/api/v1/users/me/profile"]);
   for (const [, options] of calls) {
@@ -32,20 +33,20 @@ test("loads only real profile and memberships with server-side JWT, no cookies, 
 });
 test("missing profile and empty organizations are explicit onboarding states", async () => {
   const result = await loadDashboard(session, "http://api", responses(
-    () => new Response(null, { status: 404 }), () => Response.json([]),
+    () => new Response(null, { status: 404 }), () => Response.json(collectionPage([])),
   ));
-  assert.deepEqual(result, { profile: { status: "missing" }, organizations: { status: "ready", data: [] } });
+  assert.deepEqual(result, { profile: { status: "missing" }, organizations: { status: "ready", data: collectionPage([]) } });
 });
 test("an existing profile with no organizations keeps the profile and an empty list", async () => {
-  const result = await loadDashboard(session, "http://api", responses(() => Response.json(profile), () => Response.json([])));
+  const result = await loadDashboard(session, "http://api", responses(() => Response.json(profile), () => Response.json(collectionPage([]))));
   assert.deepEqual(result.profile, { status: "ready", data: profile });
-  assert.deepEqual(result.organizations, { status: "ready", data: [] });
+  assert.deepEqual(result.organizations, { status: "ready", data: collectionPage([]) });
 });
 test("JWT expiry from either endpoint stays distinguishable from missing data", async () => {
   for (const unauthorized of ["profile", "organizations"]) {
     const result = await loadDashboard(session, "http://api", async url => {
       if (url.endsWith("/profile") === (unauthorized === "profile")) return new Response(secret, { status: 401 });
-      return Response.json(url.endsWith("/profile") ? profile : [organization]);
+      return Response.json(url.endsWith("/profile") ? profile : collectionPage([organization]));
     });
     assert.equal(result[unauthorized].status, "unauthorized");
     assert.ok(!JSON.stringify(result).includes(secret));
@@ -79,15 +80,15 @@ test("a mismatched profile or invalid organization payload fails closed", async 
 });
 test("multiple memberships retain their real API names and identifiers for the switcher", async () => {
   const second = { ...organization, id: "33333333-3333-4333-8333-333333333333", name: "Second Workspace", slug: "second-workspace" };
-  const result = await loadDashboard(session, "http://api", responses(() => Response.json(profile), () => Response.json([organization, second])));
-  assert.deepEqual(result.organizations, { status: "ready", data: [organization, second] });
+  const result = await loadDashboard(session, "http://api", responses(() => Response.json(profile), () => Response.json(collectionPage([organization, second]))));
+  assert.deepEqual(result.organizations, { status: "ready", data: collectionPage([organization, second]) });
 });
 
 test("membership role is read from the API, with unknown/missing roles failing closed", async () => {
   for (const role of ["OWNER", "ADMIN", "MEMBER", "SUPERUSER", undefined]) {
     const result = await loadDashboard(session, "http://api", responses(
-      () => Response.json(profile), () => Response.json([{ ...organization, membershipRole: role }]),
+      () => Response.json(profile), () => Response.json(collectionPage([{ ...organization, membershipRole: role }])),
     ));
-    assert.equal(result.organizations.data[0].membershipRole, ["OWNER", "ADMIN", "MEMBER"].includes(role) ? role : null);
+    assert.equal(result.organizations.data.items[0].membershipRole, ["OWNER", "ADMIN", "MEMBER"].includes(role) ? role : null);
   }
 });

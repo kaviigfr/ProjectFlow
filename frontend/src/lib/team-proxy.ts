@@ -1,3 +1,4 @@
+import { collectionQuery, parseCollection } from "./collection-pagination.ts";
 import { isUuid } from "./projects.ts";
 import { parseMembers } from "./tasks.ts";
 import { isObject, parseInvitation, ROLES, TEAM_CODES, teamMessage } from "./team.ts";
@@ -18,7 +19,9 @@ export async function proxyTeam(request: Request, scope: Scope, deps: Dependenci
     const { organizationId: org, invitationId, memberId } = scope;
     if (!isUuid(org) || (invitationId !== undefined && !isUuid(invitationId)) || (memberId !== undefined && !isUuid(memberId)) || (invitationId && memberId)) return teamFailure(400, "INVALID_INPUT");
     const method = request.method;
-    if (!(memberId ? ["PATCH", "DELETE"] : invitationId ? ["DELETE"] : ["GET", "POST"]).includes(method)) return teamFailure(405, "INVALID_INPUT");
+    const params = new URL(request.url).searchParams;
+    if ((method === "GET" && !memberId && !invitationId) ? !collectionQuery(params) : params.size > 0) return teamFailure(400, "INVALID_INPUT");
+    if (!(memberId ? ["GET", "PATCH", "DELETE"] : invitationId ? ["DELETE"] : ["GET", "POST"]).includes(method)) return teamFailure(405, "INVALID_INPUT");
     if (method !== "GET" && !sameOrigin(request, deps.siteUrl)) return teamFailure(403, "TEAM_FORBIDDEN");
     const session = await deps.verifiedSession(); if (!session) return teamFailure(401, "UNAUTHORIZED");
     let body;
@@ -33,7 +36,7 @@ export async function proxyTeam(request: Request, scope: Scope, deps: Dependenci
       }
     }
     const path = memberId ? `members/${memberId}` : `invitations${invitationId ? `/${invitationId}` : ""}`;
-    const response = await deps.fetch(`${deps.apiUrl.replace(/\/$/, "")}/api/v1/organizations/${org}/${path}`, {
+    const response = await deps.fetch(`${deps.apiUrl.replace(/\/$/, "")}/api/v1/organizations/${org}/${path}${params.size ? `?${params}` : ""}`, {
       method, headers: { Authorization: `Bearer ${session.accessToken}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body } : {}),
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
     });
@@ -43,8 +46,8 @@ export async function proxyTeam(request: Request, scope: Scope, deps: Dependenci
     const raw: unknown = await response.json();
     if (memberId) { const members = parseMembers([raw]); return members?.[0]?.id === memberId ? Response.json(members[0], { headers: teamHeaders }) : teamFailure(502, "UNAVAILABLE"); }
     if (method === "GET") {
-      const parsed = Array.isArray(raw) ? raw.map(item => parseInvitation(item, org)) : null;
-      return parsed && parsed.every(Boolean) ? Response.json(parsed, { headers: teamHeaders }) : teamFailure(502, "UNAVAILABLE");
+      const parsed = parseCollection(raw, item => parseInvitation(item, org));
+      return parsed ? Response.json(parsed, { headers: teamHeaders }) : teamFailure(502, "UNAVAILABLE");
     }
     if (!isObject(raw)) return teamFailure(502, "UNAVAILABLE");
     const invitation = parseInvitation(raw.invitation, org); if (!invitation) return teamFailure(502, "UNAVAILABLE");

@@ -1,0 +1,4 @@
+"use client";
+export function CollectionControls({ page, label }: { page: { data: { nextCursor: string | null } | null; error: number | null; more: boolean; loadMore: () => Promise<void>; retry: () => void }; label: string }) {
+  return <div className="collection-controls">{page.error && <p role="alert">{page.error === 401 ? <>Your session has expired. <a className="quiet-link" href="/login">Sign in again</a></> : <>{page.error === 403 || page.error === 404 ? "Access to this collection is unavailable." : `Unable to load ${label}.`} <button className="quiet-link" onClick={page.data && page.error !== 400 ? () => void page.loadMore() : page.retry}>Try again</button></>}</p>}{page.data?.nextCursor && <button className="dashboard-button subtle" disabled={page.more} onClick={() => void page.loadMore()}>{page.more ? "Loading…" : `Load more ${label}`}</button>}</div>;
+}

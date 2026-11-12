@@ -1,3 +1,5 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
+import { taskPageFixture } from "./fixtures/task-pages.mjs";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {browserFixture,chromeAvailable,until,pause} from './helpers/browser.mjs';
@@ -11,6 +13,8 @@ test('analytics renders live metrics, accessible trends and workload across them
  if(mode==='defer')return new Promise(resolve=>window.pending.push(()=>resolve(Response.json({...values[kind],organizationId:org,projectId:project}))));
  if(typeof mode==='number')return Response.json({error:'safe'},{status:mode});
  const data=mode==='empty'?empty[kind]:values[kind];return Response.json({...data,organizationId:org,projectId:mode==='mismatch'?'99999999-9999-4999-8999-999999999999':project});};
+ ${taskPageFixture}
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.show=(org='${org}',project='${project}')=>root.render(<div className="dashboard"><main style={{minWidth:0,padding:20}}><ProjectAnalytics organizationId={org} projectId={project} projectName={project==='${project}'?'Project Alpha':'Project Beta'}/></main></div>);window.show();
  `);
  const text=()=>evaluate('document.body.textContent');
@@ -33,6 +37,8 @@ test('project dashboard navigation opens analytics and returns to the existing K
  const values=${JSON.stringify({overview,sprints,workload})},org='${org}',project='${project}',at='2026-11-12T00:00:00Z';
  const p={id:project,organizationId:org,name:'Project Alpha',description:null,status:'ACTIVE',createdBy:'44444444-4444-4444-8444-444444444444',createdAt:at,updatedAt:at};
  window.fetch=async(url)=>{if(url.includes('/analytics/'))return Response.json(values[url.split('/').at(-1)]);if(url.endsWith('/projects'))return Response.json([p]);return Response.json([])};
+ ${taskPageFixture}
+ ${collectionPageFixture}
  createRoot(document.getElementById('root')).render(<div className="dashboard"><main style={{width:'100%',padding:20}}><ProjectsPanel organization={{id:org,name:'Workspace',slug:'workspace',membershipRole:'MEMBER'}} initialProjectId={project}/></main></div>);
  `);
  await until(()=>evaluate('document.querySelectorAll(".kanban-column").length===5'),'Kanban missing');

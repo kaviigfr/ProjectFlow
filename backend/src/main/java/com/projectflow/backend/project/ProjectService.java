@@ -1,5 +1,7 @@
 package com.projectflow.backend.project;
 
+import com.projectflow.backend.pagination.*;
+
 import java.util.*;
 import com.projectflow.backend.api.ApiException;
 import org.springframework.http.HttpStatus;
@@ -31,12 +33,12 @@ public class ProjectService {
         return projects.create(organization, user, request.name().strip(), request.description(),
                 request.status() == null ? ProjectStatus.PLANNED : request.status());
     }
-    @Transactional(readOnly = true)
-    public List<Project> list(UUID organization, UUID user) {
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public CollectionPage<Project> list(UUID organization, UUID user, CollectionRequest request) {
         requireMembership(organization, user, false);
-        return projects.list(organization);
+        return projects.list(organization,request);
     }
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Project get(UUID organization, UUID project, UUID user) {
         requireMembership(organization, user, false);
         return projects.find(organization, project).orElseThrow(this::notFound);

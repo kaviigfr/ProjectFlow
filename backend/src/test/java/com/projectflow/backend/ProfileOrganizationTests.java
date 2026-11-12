@@ -87,8 +87,8 @@ class ProfileOrganizationTests {
         assertEquals("OWNER", jdbc.queryForObject("SELECT role FROM projectflow.organization_memberships WHERE organization_id = ? AND user_id = ?", String.class, organization, alice));
         create(bob, "bob-team");
         mvc.perform(get("/api/v1/organizations").with(as(alice)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(organization.toString()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(organization.toString()));
         mvc.perform(get("/api/v1/organizations/" + organization).with(as(alice))).andExpect(status().isOk());
         mvc.perform(get("/api/v1/organizations/" + organization).with(as(bob)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("ORGANIZATION_NOT_FOUND"));
@@ -96,16 +96,16 @@ class ProfileOrganizationTests {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("ORGANIZATION_NOT_FOUND"));
         jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'MEMBER')", organization, bob);
         mvc.perform(get("/api/v1/organizations/" + organization).with(as(bob))).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$.items.length()").value(2));
     }
     @Test void organizationListReportsOnlyTheCallersCurrentMembershipRole() throws Exception {
         provision(alice); provision(bob);
         UUID organization = create(alice, "role-test");
-        mvc.perform(get("/api/v1/organizations").with(as(alice))).andExpect(jsonPath("$[0].membershipRole").value("OWNER"));
+        mvc.perform(get("/api/v1/organizations").with(as(alice))).andExpect(jsonPath("$.items[0].membershipRole").value("OWNER"));
         jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'MEMBER')", organization, bob);
-        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$[0].membershipRole").value("MEMBER"));
+        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$.items[0].membershipRole").value("MEMBER"));
         jdbc.update("UPDATE projectflow.organization_memberships SET role = 'ADMIN' WHERE organization_id = ? AND user_id = ?", organization, bob);
-        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$[0].membershipRole").value("ADMIN"));
+        mvc.perform(get("/api/v1/organizations").with(as(bob))).andExpect(jsonPath("$.items[0].membershipRole").value("ADMIN"));
     }
     @Test void duplicateSlugIsSafeAndDoesNotCreateExtraMembership() throws Exception {
         provision(alice); provision(bob); create(alice, "shared-slug");
@@ -119,7 +119,7 @@ class ProfileOrganizationTests {
         mvc.perform(post("/api/v1/organizations").with(as(alice)).contentType("application/json")
                 .content("{\"name\":\"Team\",\"slug\":\"team\"}"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PROFILE_NOT_FOUND"));
-        mvc.perform(get("/api/v1/organizations").with(as(alice))).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/organizations").with(as(alice))).andExpect(jsonPath("$.items.length()").value(0));
     }
     @Test void allNewEndpointsRequireAuthentication() throws Exception {
         mvc.perform(post("/api/v1/users/me").contentType("application/json").content("{\"fullName\":\"Alice\"}"))

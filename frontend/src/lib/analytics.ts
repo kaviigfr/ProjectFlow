@@ -1,10 +1,11 @@
+import { parseCollection } from "./collection-pagination.ts";
 import { isUuid } from "./projects.ts";
 export type Overview = { organizationId: string; projectId: string; asOfDate: string; totalTasks: number; completedTasks: number; inProgressTasks: number; todoTasks: number; backlogTasks: number; inReviewTasks: number; overdueTasks: number; unassignedOpenTasks: number; estimatedTasks: number; totalStoryPoints: number | null; completionPercentage: number };
 export type SprintResult = { id: string; name: string; completedAt: string; totalTasks: number; completedTasks: number; scopeStoryPoints: number | null; completedStoryPoints: number | null; completionPercentage: number };
 export type ActiveSprint = { id: string; name: string; totalTasks: number; completedTasks: number; completionPercentage: number };
 export type SprintAnalytics = { organizationId: string; projectId: string; completedSprints: number; activeSprint: ActiveSprint | null; recentSprints: SprintResult[]; averageVelocity: number | null; velocitySampleSize: number };
 export type WorkloadMember = { userId: string; fullName: string | null; totalTasks: number; completedTasks: number; activeTasks: number; estimatedActiveTasks: number; remainingStoryPoints: number | null };
-export type Workload = { organizationId: string; projectId: string; unassignedTasks: number; unassignedOpenTasks: number; members: WorkloadMember[] };
+export type Workload = { organizationId: string; projectId: string; unassignedTasks: number; unassignedOpenTasks: number; items: WorkloadMember[]; nextCursor: string | null; totalCount: number };
 export type AnalyticsKind = "overview" | "sprints" | "workload";
 function record(v: unknown): v is Record<string, unknown> { return typeof v === "object" && v !== null && !Array.isArray(v); }
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
@@ -40,14 +41,15 @@ export function parseSprintAnalytics(v: unknown, org: string, project: string): 
   return { organizationId: org, projectId: project, completedSprints: v.completedSprints, activeSprint: active, recentSprints: recent, averageVelocity: average, velocitySampleSize: v.velocitySampleSize };
 }
 export function parseWorkload(v: unknown, org: string, project: string): Workload | null {
-  if (!record(v) || v.organizationId !== org || v.projectId !== project || !count(v.unassignedTasks) || !count(v.unassignedOpenTasks) || v.unassignedOpenTasks > v.unassignedTasks || !Array.isArray(v.members)) return null;
+  if (!record(v) || v.organizationId !== org || v.projectId !== project || !count(v.unassignedTasks) || !count(v.unassignedOpenTasks) || v.unassignedOpenTasks > v.unassignedTasks || !Array.isArray(v.items)) return null;
   const members: WorkloadMember[] = [];
-  for (const raw of v.members) {
+  for (const raw of v.items) {
     if (!record(raw) || (typeof raw.userId !== "string" || !isUuid(raw.userId)) || !(raw.fullName === null || typeof raw.fullName === "string" && raw.fullName.length <= 255) || !count(raw.totalTasks) || !count(raw.completedTasks) || !count(raw.activeTasks) || raw.totalTasks === 0 || raw.completedTasks + raw.activeTasks !== raw.totalTasks || !count(raw.estimatedActiveTasks) || raw.estimatedActiveTasks > raw.activeTasks || !nullableCount(raw.remainingStoryPoints) || (raw.estimatedActiveTasks === 0 ? raw.remainingStoryPoints !== null : raw.remainingStoryPoints === null || raw.remainingStoryPoints < raw.estimatedActiveTasks)) return null;
     members.push({ userId: raw.userId, fullName: raw.fullName, totalTasks: raw.totalTasks, completedTasks: raw.completedTasks, activeTasks: raw.activeTasks, estimatedActiveTasks: raw.estimatedActiveTasks, remainingStoryPoints: raw.remainingStoryPoints });
   }
   if (new Set(members.map(m => m.userId)).size !== members.length) return null;
-  return { organizationId: org, projectId: project, unassignedTasks: v.unassignedTasks, unassignedOpenTasks: v.unassignedOpenTasks, members };
+  const page = parseCollection(v, item => members.find(m => record(item) && m.userId === item.userId) ?? null);
+  return page ? { organizationId: org, projectId: project, unassignedTasks: v.unassignedTasks, unassignedOpenTasks: v.unassignedOpenTasks, ...page } : null;
 }
 export const analyticsParsers = { overview: parseOverview, sprints: parseSprintAnalytics, workload: parseWorkload };
 export function analyticsError(status: number) { return status === 401 ? "Your session has expired. Sign in to view analytics." : status === 403 || status === 404 ? "This project is unavailable or you no longer have access." : "Analytics could not be loaded. Please try again."; }

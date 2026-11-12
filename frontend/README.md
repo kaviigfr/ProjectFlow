@@ -670,3 +670,141 @@ V1–V6 migrations; Phase 12 requires no new migration or configuration):
 5. Navigate Board/Analytics/Projects, switch organizations/projects during loading,
    refresh, retry failed requests and test an expired session. Check keyboard focus,
    readable text/table equivalents, a narrow mobile viewport, and all three themes.
+
+### Phase 13B.2 — Stage 2A task/backlog pagination
+
+Task and backlog proxy GETs now accept validated `limit`, `cursor`, `status` and
+(tasks only) `sprint=all|backlog|active|<same-project-sprint-UUID>`. Backend envelopes
+include `items`, `nextCursor`, tenant/project/filter identity and authoritative
+per-status `counts`. Proxies allowlist these fields, validate item scope/filter/page
+bounds and count consistency, and keep verified JWT forwarding, private/no-store,
+redirect refusal and request timeouts. Array responses are rejected for these GETs;
+individual task GET/PATCH and creation responses retain their existing shapes.
+
+Kanban loads one page initially and only requests continuation when **Load more tasks**
+is selected. Column badges count all matching tasks, while a loaded/total label makes
+partial columns explicit. The same loaded window feeds planning; changing the board
+view requests server-filtered tasks/backlog and resets the cursor. Sprint lists remain
+unchanged, so active sprint identification, progress, planning destinations and history
+continue to work. Loading another task page does not itself reload the sprint list.
+
+Deep links fetch the selected task by scoped individual GET, even when it is outside
+the loaded page. Successful task edits/status/planning changes retain loaded rows,
+remove tasks moved out of the filter, and refresh authoritative counts with one
+bounded request. Count refresh failure is labeled rather than presenting loaded-row
+counts as totals. Explicit board refresh resets the loaded window; load-more failures
+retain the current window with an actionable error. Stale scope/filter responses and
+continuations superseded by a successful write are ignored. Paging is a live view;
+refresh to reconcile unrelated concurrent changes. No automatic full-page traversal.
+
+Manual QA in isolated development: create over 50 mixed-status tasks, some scheduled
+and some unscheduled. Confirm 20 initial rows, accurate column totals including
+unloaded statuses, explicit continuation without duplicate cards, server-filtered
+backlog/active/selected sprint views and an off-page task notification link. Edit a
+loaded task after loading more; verify counts and selection, planning destination
+changes and sprint completion beyond 50 tasks. Switch filters during a pending page,
+exercise failed/expired requests, and check keyboard use, mobile layout and all themes.
+
+The frontend pagination tests use mocked local fixtures. Existing browser datasets
+are adapted to the new contract in test-only helpers; product proxies/components have
+no legacy-array fallback. Run `node --test --test-concurrency=1 tests/*.test.mjs`,
+`npm run lint`, `npx tsc --noEmit`, and `npm run build`. No hosted data/configuration
+or migration changes are needed for this stage.
+
+### Phase 13B.2 — Stage 2B sprint pagination compatibility
+
+Sprint list GET proxies now validate/forward bounded `limit`, `cursor`, and canonical
+PLANNED/ACTIVE/COMPLETED status sets, and validate the scoped page envelope and global
+active ID. POST/PATCH, single-sprint GET, lifecycle/progress/history, analytics and
+Stage 2A task/backlog contracts are unchanged. Product code has no legacy array
+fallback. Existing test datasets are adapted only inside browser fixtures.
+
+SprintPlanning uses explicit **Load more sprints**. Active existence comes from
+project-wide metadata, not the loaded rows; selected/active records use the existing
+scoped individual GET. Off-page selections are pinned separately from page contents,
+including an explicit loading/unavailable option while resolving. Failed lookups do
+not become “No active sprint”, and Start stays disabled while active state is unknown
+or another active sprint exists.
+
+Planning destinations use a shared PLANNED+ACTIVE page source for all task rows with
+**Load more planning destinations**. The current off-page assignment stays pinned.
+Completion uses its own PLANNED-only source and **Load more completion destinations**,
+retaining the chosen destination when pages append. Backend eligibility/state checks
+remain authoritative at commit. No automatic full traversal or per-task-row fetching.
+History resolves its lifecycle completion destination independently when off-page;
+the history response contract stays unchanged.
+
+TaskBoard supplies Stage 2A's `appliedSprintId` to planning. Mismatched active identities
+are labeled instead of combining another sprint's summary with tasks. New active
+metadata resets the active task cursor/window; a selected lookup discovering that
+the active sprint completed triggers one guarded refresh. Request cancellation and
+scope-key checks reject late list/detail responses, including changes of organization.
+Explicit refresh reconciles other concurrent lifecycle/data changes; reads across HTTP
+requests are not one shared snapshot. All existing themes, native dialogs, keyboard
+controls, task deep links and snapshot labels remain in use.
+
+Sprint pagination unit/proxy tests and browser tests cover off-page active/selected
+records, retained browse/destination selections, eligible destinations beyond page
+one, snapshots/history names, active-scope replacement, failed lookup versus absence,
+late responses and organization switches. Manual QA: seed over 50 sprints and over
+50 tasks in an isolated development project; put the active sprint late in creation
+order. Check all three Load more controls, planning/completion choices, off-page
+selection after create/edit, current assignment labels, lifecycle conflicts, active
+replacement during task paging, and keyboard/mobile/Dark/Light/System behavior.
+
+### SEC-002 remaining collections
+
+Organizations, projects, members, invitations, workload and sprint history now use
+`{items,nextCursor,totalCount}` envelopes (20 default, 50 maximum). Members additionally
+return `memberCount,ownerCount,q`; workload returns its existing organization/project
+and full-project unassigned summaries, with member rows renamed from `members` to
+`items`. Earlier sections describing array contracts for these reads are superseded.
+Backend and frontend must roll out together; no unbounded array fallback exists.
+
+Authenticated no-store Next.js proxies allowlist query parameters, preserve safe
+backend statuses, and strip unapproved response fields. New organization GET proxy
+routes support list and single lookups; the existing member detail proxy now supports
+GET. Authentication tokens stay server-side; writes retain same-origin validation.
+
+`useCollectionPages` requests one page, then waits for an explicit **Load more**.
+It aborts obsolete requests and hides old scope data, preserves loaded rows on a
+pagination error, deduplicates appended IDs, and supports retry. There is no fetch-all
+loop. Organization selection pins an independently resolved current organization;
+project deep links use the existing single-project GET even when off-page or the list
+fails. Navigation links preserve the selected organization.
+
+Team offers member search and independent member/invitation pagination. Member and
+last-owner badges use authoritative aggregate metadata. Backend remains authoritative
+for role changes/removal. `MemberPicker` supports searchable/paged assignment and
+exact-ID mentions, preserving selected off-page IDs with a scoped detail lookup.
+Task cards can retain existing fallback labels for unloaded members without issuing
+one lookup per card. Workload loads more eligible members without truncating any
+member's task aggregates; project totals/unassigned summaries remain global. Bars
+compare the loaded members, explicitly labeled. Sprint history appends older-to-newer
+lifecycle records with an explicit continuation and retains completion-destination
+labels through independent sprint lookup.
+
+Manual QA with local fixtures or your normal authorized development account:
+
+1. With more than 20 organizations/projects, load more and switch workspaces. Open
+   a URL containing off-page `organizationId,projectId,taskId`; refresh and use nav.
+2. Search a team larger than 50 members. Page/search assignment and mention selectors;
+   retain an off-page selection while changing search. Check counts and last-owner
+   controls even if owners are not on the loaded page.
+3. As OWNER/ADMIN, page historical invitations; as MEMBER, verify management is hidden.
+   Revoke access in an isolated fixture and retry a page: no prior authorization is reused.
+4. Check workload with >50 members/tasks: each returned member's aggregate covers all
+   their tasks; full-project unassigned totals do not depend on the loaded window.
+5. Open a sprint with >20 lifecycle events; load through terminal history, preserving
+   chronological order. Check retry after a failed continuation.
+6. Check slow requests during scope/search changes, offline/error/retry, keyboard native
+   selects/dialog focus, narrow screens, and Dark/Light/System modes.
+7. Recheck Kanban aggregate column counts, task deep links, off-page active/selected
+   sprints, planning/completion destinations and complete 51-task bulk operations.
+
+Validation uses `node --test --test-concurrency=1 tests/*.test.mjs`, `npx tsc --noEmit`,
+`npm run lint`, and Chrome interaction fixtures (set `CHROME_PATH` if needed). New
+collection tests cover contract validation, authenticated proxies, member search,
+pinned selection, project/organization links, explicit pagination, retries, stale
+responses, workload correctness and history order. No running application process
+needs to restart for these isolated tests.

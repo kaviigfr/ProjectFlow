@@ -117,8 +117,8 @@ class SprintIntegrationTests {
                 .andExpect(jsonPath("$.createdBy").value(admin.toString())).andExpect(jsonPath("$.progress.totalTasks").value(0));
         UUID id=jdbc.queryForObject("SELECT id FROM projectflow.sprints",UUID.class);
         mvc.perform(get(sprintPath(id)).with(as(member))).andExpect(status().isOk());
-        mvc.perform(get(sprintPath(null)).with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
-        assertEquals("CREATED",sprints.history(organization,project,id,member).getFirst().action());
+        mvc.perform(get(sprintPath(null)).with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+        assertEquals("CREATED",sprints.history(organization,project,id,member,com.projectflow.backend.pagination.CollectionRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),false)).items().getFirst().action());
     }
     @Test void invalidSprintFieldsDatesAndPrivilegeInjectionFailClosed() throws Exception {
         for(String body:new String[]{"{}","{\"name\":\" \",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-01-14\"}","{\"name\":\"Bad dates\",\"startDate\":\"2027-02-30\",\"endDate\":\"2027-03-14\"}","{\"name\":\"Reverse\",\"startDate\":\"2027-02-01\",\"endDate\":\"2027-01-14\"}","{\"name\":\"Injected\",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-01-14\",\"status\":\"ACTIVE\"}"})
@@ -142,8 +142,8 @@ class SprintIntegrationTests {
         mvc.perform(post(sprintPath(id)+"/complete").with(as(owner)).contentType("application/json").content("{}")).andExpect(status().isConflict());
         mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"sprintId\":null}")).andExpect(status().isConflict());
         mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"storyPoints\":8}")).andExpect(status().isConflict());
-        assertTrue(sprints.backlog(organization,project,owner).stream().noneMatch(t->t.id().equals(task)));
-        assertEquals("NONE",sprints.history(organization,project,id,owner).getLast().unfinishedAction());
+        assertTrue(taskService.listPage(organization,project,owner,com.projectflow.backend.task.TaskListRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),true),true).items().stream().noneMatch(t->t.id().equals(task)));
+        assertEquals("NONE",sprints.history(organization,project,id,owner,com.projectflow.backend.pagination.CollectionRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),false)).items().getLast().unfinishedAction());
     }
     @Test void oneActiveSprintConstraintAlsoHoldsForConcurrentStarts() throws Exception {
         UUID a=sprint("A"),b=sprint("B");var start=new java.util.concurrent.CountDownLatch(1);
@@ -174,7 +174,7 @@ class SprintIntegrationTests {
         var after=taskService.get(organization,project,unfinished,owner);assertNull(after.sprintId());assertEquals(before.status(),after.status());assertEquals(before.assigneeId(),after.assigneeId());assertEquals(5,after.storyPoints());
         assertEquals(id,taskService.get(organization,project,done,owner).sprintId());assertEquals(comment.id(),collaboration.comments(organization,project,unfinished,owner,20,null).items().getFirst().id());assertEquals(notifications,collaboration.unread(organization,member).count());
         assertEquals("SPRINT_CHANGED",collaboration.activity(organization,project,unfinished,owner,20,null).items().getFirst().eventType());
-        var event=sprints.history(organization,project,id,owner).getLast();assertEquals("BACKLOG",event.unfinishedAction());assertEquals(1,event.movedTasks());assertEquals(owner,event.actorId());
+        var event=sprints.history(organization,project,id,owner,com.projectflow.backend.pagination.CollectionRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),false)).items().getLast();assertEquals("BACKLOG",event.unfinishedAction());assertEquals(1,event.movedTasks());assertEquals(owner,event.actorId());
         taskService.update(organization,project,done,owner,com.projectflow.backend.task.TaskRequest.fromJson(java.util.Map.of("status","TODO")));
         assertEquals(completed.progress(),sprints.get(organization,project,id,owner).progress());
     }
@@ -183,7 +183,7 @@ class SprintIntegrationTests {
         sprints.start(organization,project,source,owner);sprints.complete(organization,project,source,owner,"SPRINT",destination);
         assertEquals(destination,taskService.get(organization,project,task,owner).sprintId());assertEquals(13,taskService.get(organization,project,task,owner).storyPoints());
         assertEquals(1,sprints.get(organization,project,source,owner).progress().remainingTasks());assertEquals(1,sprints.get(organization,project,destination,owner).progress().totalTasks());
-        assertEquals(destination,sprints.history(organization,project,source,owner).getLast().destinationSprintId());
+        assertEquals(destination,sprints.history(organization,project,source,owner,com.projectflow.backend.pagination.CollectionRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),false)).items().getLast().destinationSprintId());
     }
     @Test void invalidDestinationsCannotPartiallyCompleteOrMoveWork() throws Exception {
         UUID completed=sprint("Completed");sprints.start(organization,project,completed,owner);sprints.complete(organization,project,completed,owner,null,null);
@@ -198,7 +198,7 @@ class SprintIntegrationTests {
     @Test void assignmentEstimationPartialUpdatesAndNoOpAuditAreCorrect() throws Exception {
         UUID task=assigned(),id=sprint("Plan");
         assertNull(taskService.get(organization,project,task,owner).sprintId());assertNull(taskService.get(organization,project,task,owner).storyPoints());
-        assertEquals(1,sprints.backlog(organization,project,member).size());
+        assertEquals(1,taskService.listPage(organization,project,member,com.projectflow.backend.task.TaskListRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),true),true).items().size());
         mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"sprintId\":\""+id+"\",\"storyPoints\":5}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.storyPoints").value(5));
         mvc.perform(patch(planning(task)).with(as(admin)).contentType("application/json").content("{\"storyPoints\":8}"))
@@ -210,7 +210,7 @@ class SprintIntegrationTests {
         plan(task,id,8);assertEquals(count,jdbc.queryForObject("SELECT count(*) FROM projectflow.task_activity",Integer.class));
         mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"sprintId\":null,\"storyPoints\":null}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sprintId").isEmpty()).andExpect(jsonPath("$.storyPoints").isEmpty());
-        assertEquals(1,sprints.backlog(organization,project,owner).size());
+        assertEquals(1,taskService.listPage(organization,project,owner,com.projectflow.backend.task.TaskListRequest.parse(new org.springframework.util.LinkedMultiValueMap<>(),true),true).items().size());
         for(String points:new String[]{"0","4","22","-1","2.5","\"5\""}) mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"storyPoints\":"+points+"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(patch(planning(task)).with(as(owner)).contentType("application/json").content("{\"sprintId\":\"bad\"}")).andExpect(status().isBadRequest());
@@ -262,7 +262,7 @@ class SprintIntegrationTests {
             assertThrows(RuntimeException.class,()->sprints.complete(organization,project,id,owner,"BACKLOG",null));
             assertEquals("ACTIVE",sprints.get(organization,project,id,owner).status());assertEquals(id,taskService.get(organization,project,task,owner).sprintId());
             assertNull(jdbc.queryForObject("SELECT snapshot_total_tasks FROM projectflow.sprints WHERE id=?",Long.class,id));assertEquals(events,jdbc.queryForObject("SELECT count(*) FROM projectflow.task_activity",Integer.class));
-            assertThrows(RuntimeException.class,()->sprint("No partial creation"));assertEquals(1,sprints.list(organization,project,owner).size());
+            assertThrows(RuntimeException.class,()->sprint("No partial creation"));assertEquals(1,sprints.list(organization,project,owner,com.projectflow.backend.sprint.SprintListRequest.parse(new org.springframework.util.LinkedMultiValueMap<>())).items().size());
         } finally { jdbc.execute("DROP TRIGGER reject_sprint_history ON projectflow.sprint_history"); }
     }
     @Test void projectDeletionCascadesSprintHistoryAndAssociatedTasks() throws Exception {

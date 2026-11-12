@@ -1,5 +1,8 @@
 package com.projectflow.backend.sprint;
 
+import com.projectflow.backend.pagination.*;
+import org.springframework.util.MultiValueMap;
+
 import java.time.LocalDate;
 import java.util.*;
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -15,7 +18,8 @@ import com.projectflow.backend.task.Task;
 @RequestMapping("/api/v1/organizations/{organizationId}/projects/{projectId}")
 public class SprintController {
     private final SprintService sprints;
-    public SprintController(SprintService sprints) { this.sprints=sprints; }
+    private final com.projectflow.backend.task.TaskService tasks;
+    public SprintController(SprintService sprints,com.projectflow.backend.task.TaskService tasks) { this.sprints=sprints; this.tasks=tasks; }
     private UUID user(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
     public record Create(@NotBlank @Size(max=150) String name,@Size(max=2000) String goal,@NotNull LocalDate startDate,@NotNull LocalDate endDate) { @Override public String toString(){return "SprintCreate[redacted]";} }
     public record Complete(@Pattern(regexp="BACKLOG|SPRINT|NONE") String unfinishedAction,UUID destinationSprintId) {}
@@ -40,14 +44,14 @@ public class SprintController {
             return new Planning(Collections.unmodifiableMap(new HashMap<>(fields)));
         }
     }
-    @GetMapping("/sprints") public List<SprintService.Sprint> list(@PathVariable UUID organizationId,@PathVariable UUID projectId,@AuthenticationPrincipal Jwt jwt){return sprints.list(organizationId,projectId,user(jwt));}
+    @GetMapping("/sprints") public SprintService.Listing list(@PathVariable UUID organizationId,@PathVariable UUID projectId,@AuthenticationPrincipal Jwt jwt,@RequestParam org.springframework.util.MultiValueMap<String,String> query){return sprints.list(organizationId,projectId,user(jwt),SprintListRequest.parse(query));}
     @PostMapping("/sprints") public ResponseEntity<SprintService.Sprint> create(@PathVariable UUID organizationId,@PathVariable UUID projectId,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Create input){var created=sprints.create(organizationId,projectId,user(jwt),input.name(),input.goal(),input.startDate(),input.endDate());return ResponseEntity.created(java.net.URI.create("/api/v1/organizations/"+organizationId+"/projects/"+projectId+"/sprints/"+created.id())).body(created);}
     @GetMapping("/sprints/{sprintId}") public SprintService.Sprint get(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt){return sprints.get(organizationId,projectId,sprintId,user(jwt));}
     @PatchMapping("/sprints/{sprintId}") public SprintService.Sprint edit(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt,@RequestBody Edit input){return sprints.edit(organizationId,projectId,sprintId,user(jwt),input);}
     @PostMapping("/sprints/{sprintId}/start") public SprintService.Sprint start(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt){return sprints.start(organizationId,projectId,sprintId,user(jwt));}
     @PostMapping("/sprints/{sprintId}/complete") public SprintService.Sprint complete(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Complete input){return sprints.complete(organizationId,projectId,sprintId,user(jwt),input.unfinishedAction(),input.destinationSprintId());}
     @GetMapping("/sprints/{sprintId}/progress") public SprintService.Progress progress(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt){return sprints.get(organizationId,projectId,sprintId,user(jwt)).progress();}
-    @GetMapping("/sprints/{sprintId}/history") public List<SprintService.History> history(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt){return sprints.history(organizationId,projectId,sprintId,user(jwt));}
-    @GetMapping("/backlog") public List<Task> backlog(@PathVariable UUID organizationId,@PathVariable UUID projectId,@AuthenticationPrincipal Jwt jwt){return sprints.backlog(organizationId,projectId,user(jwt));}
+    @GetMapping("/sprints/{sprintId}/history") public CollectionPage<SprintService.History> history(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID sprintId,@AuthenticationPrincipal Jwt jwt,@RequestParam MultiValueMap<String,String> query){return sprints.history(organizationId,projectId,sprintId,user(jwt),CollectionRequest.parse(query,false));}
+    @GetMapping("/backlog") public com.projectflow.backend.task.TaskService.Listing backlog(@PathVariable UUID organizationId,@PathVariable UUID projectId,@AuthenticationPrincipal Jwt jwt,@RequestParam org.springframework.util.MultiValueMap<String,String> query){return tasks.listPage(organizationId,projectId,user(jwt),com.projectflow.backend.task.TaskListRequest.parse(query,true),true);}
     @PatchMapping("/tasks/{taskId}/planning") public Task plan(@PathVariable UUID organizationId,@PathVariable UUID projectId,@PathVariable UUID taskId,@AuthenticationPrincipal Jwt jwt,@RequestBody Planning input){return sprints.plan(organizationId,projectId,taskId,user(jwt),input);}
 }

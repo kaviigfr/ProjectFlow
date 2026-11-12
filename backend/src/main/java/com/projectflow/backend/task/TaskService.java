@@ -3,9 +3,13 @@ package com.projectflow.backend.task;
 import java.util.*;
 import com.projectflow.backend.api.ApiException;
 import com.projectflow.backend.project.ProjectRepository;
+import com.projectflow.backend.pagination.CursorCodec;
+import com.projectflow.backend.pagination.CursorScope;
+import com.projectflow.backend.pagination.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 @Service
 public class TaskService {
@@ -37,9 +41,29 @@ public class TaskService {
         collaboration.taskChanged(null, created, user);
         return created;
     }
-    @Transactional(readOnly = true)
-    public List<Task> list(UUID organization, UUID project, UUID user) {
-        scope(organization, project, user, false); return tasks.list(organization, project);
+    public record Listing(UUID organizationId, UUID projectId, String sprint, UUID appliedSprintId, TaskStatus status,
+                          List<Task> items, String nextCursor, Map<TaskStatus,Long> counts) {}
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Listing listPage(UUID org, UUID project, UUID user, TaskListRequest input, boolean backlog) {
+        scope(org,project,user,false);
+        String resolved=input.sprint(); UUID applied=null;
+        if (resolved.equals("active")) {
+            applied=tasks.activeSprint(org,project).orElse(null);
+            resolved=applied==null?"none":applied.toString();
+        } else if (!Set.of("all","backlog").contains(resolved)) {
+            applied=tasks.sprint(org,project,UUID.fromString(resolved)).orElseThrow(()->missing("SPRINT"));
+        }
+        var context=Map.of("organizationId",org.toString(),"projectId",project.toString(),
+                "sprint",input.sprint(),"resolvedSprint",resolved,"status",input.status()==null?"all":input.status().name());
+        var cursorScope=new CursorScope(backlog?"backlog":"tasks",
+                CursorScope.Order.CREATED_ASC,context);
+        var position=(CursorCodec.TimestampPosition)
+                CursorCodec.decode(input.cursor(),cursorScope);
+        var rows=tasks.page(org,project,resolved,input.status(),position,input.page().fetchLimit());
+        var page=Page.fromFetched(rows,input.page(),task->
+                CursorCodec.encode(cursorScope,
+                        new CursorCodec.TimestampPosition(task.createdAt(),task.id())));
+        return new Listing(org,project,input.sprint(),applied,input.status(),page.items(),page.nextCursor(),tasks.counts(org,project,resolved,input.status()));
     }
     @Transactional(readOnly = true)
     public Task get(UUID organization, UUID project, UUID task, UUID user) {

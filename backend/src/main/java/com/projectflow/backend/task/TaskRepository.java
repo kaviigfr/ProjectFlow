@@ -23,8 +23,39 @@ public class TaskRepository {
                 request.status() == null ? "BACKLOG" : request.status().name(),
                 request.priority() == null ? "MEDIUM" : request.priority().name(), request.dueDate(), request.assigneeId(), user).getFirst();
     }
-    public List<Task> list(UUID organization, UUID project) {
-        return jdbc.query("SELECT * FROM projectflow.tasks WHERE organization_id = ? AND project_id = ? ORDER BY created_at, id", MAPPER, organization, project);
+    /** All predicates are bound; only server-selected SQL fragments are concatenated. */
+    private String filtered(UUID org, UUID project, String sprint, TaskStatus status, List<Object> args) {
+        args.add(org); args.add(project);
+        String sql=" WHERE organization_id=? AND project_id=?";
+        if (sprint.equals("backlog")) sql+=" AND sprint_id IS NULL";
+        else if (sprint.equals("none")) sql+=" AND FALSE";
+        else if (!sprint.equals("all")) { sql+=" AND sprint_id=?"; args.add(UUID.fromString(sprint)); }
+        if (status!=null) { sql+=" AND status=?"; args.add(status.name()); }
+        return sql;
+    }
+    public List<Task> page(UUID org, UUID project, String sprint, TaskStatus status,
+                          com.projectflow.backend.pagination.CursorCodec.TimestampPosition after, int limit) {
+        var args=new ArrayList<Object>(); String where=filtered(org,project,sprint,status,args);
+        if (after!=null) { where+=" AND (created_at,id) > (?,?)"; args.add(after.at()); args.add(after.id()); }
+        args.add(limit);
+        return jdbc.query("SELECT * FROM projectflow.tasks"+where+" ORDER BY created_at,id LIMIT ?",MAPPER,args.toArray());
+    }
+    public Map<TaskStatus,Long> counts(UUID org, UUID project, String sprint, TaskStatus status) {
+        var args=new ArrayList<Object>(); String where=filtered(org,project,sprint,status,args);
+        var counts=new EnumMap<TaskStatus,Long>(TaskStatus.class);
+        for (var value:TaskStatus.values()) counts.put(value,0L);
+        jdbc.query("SELECT status,count(*) AS total FROM projectflow.tasks"+where+" GROUP BY status",rs->{
+            counts.put(TaskStatus.valueOf(rs.getString("status")),rs.getLong("total"));
+        },args.toArray());
+        return Collections.unmodifiableMap(counts);
+    }
+    public Optional<UUID> sprint(UUID org, UUID project, UUID id) {
+        return jdbc.query("SELECT id FROM projectflow.sprints WHERE organization_id=? AND project_id=? AND id=?",
+                (r,n)->r.getObject(1,UUID.class),org,project,id).stream().findFirst();
+    }
+    public Optional<UUID> activeSprint(UUID org, UUID project) {
+        return jdbc.query("SELECT id FROM projectflow.sprints WHERE organization_id=? AND project_id=? AND status='ACTIVE'",
+                (r,n)->r.getObject(1,UUID.class),org,project).stream().findFirst();
     }
     public Optional<Task> find(UUID organization, UUID project, UUID task, boolean lock) {
         return jdbc.query("SELECT * FROM projectflow.tasks WHERE organization_id = ? AND project_id = ? AND id = ?" + (lock ? " FOR UPDATE" : ""),

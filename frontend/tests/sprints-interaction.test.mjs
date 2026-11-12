@@ -1,3 +1,5 @@
+import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
+import { taskPageFixture } from "./fixtures/task-pages.mjs";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {browserFixture,chromeAvailable,until,pause} from './helpers/browser.mjs';
@@ -29,10 +31,12 @@ test('project backlog, estimates, sprint creation/start, explicit completion and
  if(url.endsWith('/complete')){s.progress=metrics(s);s.status='COMPLETED';s.completedAt=at;window.tasks=window.tasks.map(t=>({...t,sprintId:null}));return Response.json(s)}
  return Response.json(s);
  };
+ ${taskPageFixture}
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.showBoard=(role='OWNER')=>root.render(<div className="dashboard"><main style={{width:'100%',padding:20}}><TaskBoard key={role} organization={{id:org,name:'Workspace',slug:'workspace',membershipRole:role}} project={p} currentUserId={user} onBack={()=>{}} onProjectDetails={()=>{}}/></main></div>);window.showBoard();
  `);
  const click=async text=>{await until(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===${JSON.stringify(text)}&&!b.disabled)`),'button not ready: '+text);return evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)};
- const select=async(selector,value)=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const select=async(selector,value)=>{await until(()=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});return !!el&&!el.disabled&&[...el.options].some(o=>o.value===${JSON.stringify(value)});})()`),'select not ready: '+selector);return evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('change',{bubbles:true}));})()`)};
  const field=async(label,value)=>evaluate(`(()=>{const l=[...document.querySelectorAll('dialog label')].find(l=>l.textContent.startsWith(${JSON.stringify(label)})),el=document.getElementById(l.htmlFor);Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await until(()=>evaluate('!!document.querySelector(".sprint-filter select")'),'planning missing');assert.equal(await evaluate('window.writes.length'),0);assert.equal(await evaluate('document.querySelectorAll(".kanban-column").length'),5);
  await select('[aria-label="Board view"]','backlog');await until(()=>evaluate('!!document.querySelector(".planning-fields")'),'backlog planning missing');assert.ok(await evaluate('document.body.textContent.includes("Unestimated")'));
@@ -62,6 +66,8 @@ test('completion requires valid planned destination and presents backend conflic
  const base={organizationId:org,projectId:project,goal:'Goal',startDate:'2027-01-01',endDate:'2027-01-14',createdBy:null,createdAt:at,updatedAt:at,completedAt:null,progress:{totalTasks:2,completedTasks:1,remainingTasks:1,totalStoryPoints:8,completedStoryPoints:5,remainingStoryPoints:3,completionPercentage:50}};
  const s={...base,id,name:'Active sprint',status:'ACTIVE',startedAt:at},planned={...base,id:dest,name:'Next sprint',status:'PLANNED',startedAt:null};window.writes=[];window.changed=0;
  window.fetch=async(url,options={})=>{if(options.method){window.writes.push(JSON.parse(options.body));return Response.json({code:'DESTINATION_NOT_PLANNED'},{status:409})}return Response.json(url.endsWith('/sprints')?[s,planned]:s)};
+ ${taskPageFixture}
+ ${collectionPageFixture}
  createRoot(document.getElementById('root')).render(<div className="dashboard"><SprintPlanning organizationId={org} projectId={project} tasks={[]} members={[]} manager={true} filter={id} onFilter={()=>{}} onActiveSprint={()=>{}} onOpenTask={()=>{}} onTaskChanged={()=>{}} onChanged={()=>window.changed++}/></div>);
  `);
  await until(()=>evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent==="Complete sprint")'),'active controls missing');await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Complete sprint').click()`);await until(()=>evaluate('!!document.querySelector("dialog")'),'confirmation missing');
@@ -75,6 +81,8 @@ test('planning loading, empty, expired-session and organization-reset states are
  const {evaluate}=await browserFixture(t,`
  import React from 'react';import {createRoot} from 'react-dom/client';import {SprintPlanning} from '@/components/sprint-planning';
  window.fail=0;window.delayed=true;window.finish=[];window.fetch=async()=>window.fail?Response.json({}, {status:window.fail}):window.delayed?new Promise(resolve=>window.finish.push(()=>resolve(Response.json([])))):Response.json([]);
+ ${taskPageFixture}
+ ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.show=(org='11111111-1111-4111-8111-111111111111')=>root.render(<div className="dashboard"><SprintPlanning key={org} organizationId={org} projectId="22222222-2222-4222-8222-222222222222" tasks={[]} members={[]} manager={false} filter="backlog" onFilter={()=>{}} onActiveSprint={()=>{}} onOpenTask={()=>{}} onTaskChanged={()=>{}} onChanged={()=>{}}/></div>);window.show();
  `);
  await until(()=>evaluate('window.finish?.length>0'),'loading request missing');assert.ok(await evaluate('document.body.textContent.includes("Loading sprint planning")'));
