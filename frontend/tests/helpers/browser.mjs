@@ -20,7 +20,7 @@ export async function until(check, message, timeout = 10000) {
 
 export const chromeAvailable = !!chrome;
 
-export async function browserFixture(t, entrySource, { headScript = "" } = {}) {
+export async function browserFixture(t, entrySource, { headScript = "", responseHeaders = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "projectflow-dialog-test-"));
   let server, browser, socket;
   t.after(async () => {
@@ -47,6 +47,7 @@ export async function browserFixture(t, entrySource, { headScript = "" } = {}) {
   })));
   const css = await readFile(join(root, "src/app/globals.css"), "utf8");
   server = createServer(async (request, response) => {
+    for (const [key, value] of Object.entries(responseHeaders)) response.setHeader(key, value);
     response.setHeader("Content-Type", request.url === "/bundle.js" ? "text/javascript" : request.url === "/style.css" ? "text/css" : "text/html");
     response.end(request.url === "/bundle.js" ? await readFile(join(directory, "bundle.js")) : request.url === "/style.css" ? css.replace(/@import "tailwindcss";/, "") : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${headScript}</script><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`);
   });

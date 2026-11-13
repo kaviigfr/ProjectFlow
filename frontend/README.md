@@ -808,3 +808,22 @@ collection tests cover contract validation, authenticated proxies, member search
 pinned selection, project/organization links, explicit pagination, retries, stale
 responses, workload correctness and history order. No running application process
 needs to restart for these isolated tests.
+
+### Phase 13 browser headers and CI
+
+See [the hardening report](../docs/PHASE-13-security-hardening.md) for policy details,
+CI configuration, tests and deployment checks. Global Next headers now restrict
+external origins/embedding, disable MIME sniffing and unused browser capabilities,
+and use no-referrer. Production prohibits unsafe-eval; development permits React
+stack debugging and local/configured HMR WebSockets. Current PPR/RSC/theme scripts
+and styles retain unsafe-inline; this baseline is not a strict XSS policy.
+Supabase/API origins are validated without inserting keys into headers. Internal
+HTTP server-side backend proxies remain supported. Rebuild/revalidate after changing
+public origins. Check effective CDN/proxy headers and real Auth flow before deployment.
+
+The CI runs Node 24 tests (requiring Chrome), lint, TypeScript, production build,
+actual preview header checks and npm audit; Gitleaks scans reachable history with
+redaction. No production or Supabase credentials are required. To check a built
+frontend locally, run `node scripts/verify-production-headers.mjs`; it starts/stops
+only its own new preview. Use `PROJECTFLOW_PREVIEW_DIR` to point it at an isolated
+build when a development server already owns the normal output directory.

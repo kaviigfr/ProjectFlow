@@ -903,3 +903,16 @@ strict parameter rejection, cursor scoping, global counts, member search and ide
 lookup, last-owner preservation, manager-only historical invitations, all-task workload
 aggregates, chronological history and access revocation. It runs only with disposable
 local PostgreSQL fixtures by default, alongside all existing security/lifecycle tests.
+
+### Phase 13 final hardening
+
+See [SEC-004/005/006 implementation and validation](../docs/PHASE-13-security-hardening.md).
+Membership removal now acquires organization UPDATE before child locks; normal
+project/task/comment writers acquire compatible organization KEY SHARE before
+membership SHARE. A deterministic legacy-order test reproduces PostgreSQL 40P01;
+service concurrency tests preserve authorization, complete cleanup and audit state.
+No schema change is required. Invitation delivery (SEC-003) remains synchronous and
+blocked on explicit approval of a reliable outbox design. Browser-role isolation
+(SEC-001) does not establish least privilege for the unverified runtime database role.
+The new CI uses Java 25 and disposable PostgreSQL fixtures, builds the backend and
+scans its packaged dependencies, without hosted database credentials.

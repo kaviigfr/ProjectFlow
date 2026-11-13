@@ -42,14 +42,17 @@ public class TeamService {
                 (rs, n) -> rs.getString(1), org, user).stream().findFirst().orElse(null);
     }
     private boolean manager(String role) { return "OWNER".equals(role) || "ADMIN".equals(role); }
-    private void lock(UUID org) {
-        // NO KEY UPDATE serializes Team writes without blocking task/project FK key-share locks.
-        if (jdbc.query("SELECT id FROM projectflow.organizations WHERE id = ? FOR NO KEY UPDATE", (rs, n) -> rs.getObject(1), org).isEmpty())
+    private void lock(UUID org) { lock(org, false); }
+    private void lock(UUID org, boolean removal) {
+        // Normal Team writes use NO KEY UPDATE, compatible with task/project KEY SHARE.
+        // Removal uses UPDATE to gate task/member writers before acquiring any child locks.
+        if (jdbc.query("SELECT id FROM projectflow.organizations WHERE id = ?" + (removal ? " FOR UPDATE" : " FOR NO KEY UPDATE"), (rs, n) -> rs.getObject(1), org).isEmpty())
             throw error(HttpStatus.NOT_FOUND, "ORGANIZATION_NOT_FOUND");
     }
-    private String manage(UUID org, UUID user, boolean write) {
+    private String manage(UUID org, UUID user, boolean write) { return manage(org, user, write, false); }
+    private String manage(UUID org, UUID user, boolean write, boolean removal) {
         if (role(org, user) == null) throw error(HttpStatus.NOT_FOUND, "ORGANIZATION_NOT_FOUND");
-        if (write) lock(org);
+        if (write) lock(org, removal);
         String role = role(org, user);
         if (!manager(role)) throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
         return role;
@@ -120,7 +123,8 @@ public class TeamService {
     }
     @Transactional
     public void remove(UUID org, UUID target, UUID actor) {
-        String actorRole = manage(org, actor, true);
+        // Organization UPDATE is acquired before task locks or membership deletion.
+        String actorRole = manage(org, actor, true, true);
         String targetRole = role(org, target);
         if (targetRole == null) throw error(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND");
         if (!actorRole.equals("OWNER") && !targetRole.equals("MEMBER")) throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");

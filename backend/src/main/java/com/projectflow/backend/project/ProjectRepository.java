@@ -19,6 +19,14 @@ public class ProjectRepository {
     public ProjectRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public Optional<String> membershipRole(UUID organization, UUID user, boolean lock) {
+        // Write order: organization KEY SHARE -> membership SHARE -> project/task locks.
+        // Removal takes organization UPDATE before touching tasks/membership, preventing
+        // membership/task cycles without serializing normal writers or invitation delivery.
+        if (lock && jdbc.query("""
+                SELECT o.id FROM projectflow.organizations o
+                JOIN projectflow.organization_memberships m ON m.organization_id=o.id
+                WHERE o.id=? AND m.user_id=? FOR KEY SHARE OF o
+                """, (rs, row) -> rs.getObject(1, UUID.class), organization, user).isEmpty()) return Optional.empty();
         // Hold write authorization until commit; concurrent role updates/revocations must wait.
         return jdbc.query("""
                 SELECT role FROM projectflow.organization_memberships

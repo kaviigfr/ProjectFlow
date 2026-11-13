@@ -1,0 +1,107 @@
+name: ProjectFlow security and quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests, build and dependency scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify disposable fixture support
+        run: docker info > /dev/null
+      - name: Backend tests and executable JAR
+        working-directory: backend
+        run: ./mvnw -B -ntp verify
+      - name: Install checksum-pinned Trivy
+        run: bash scripts/security/install-scanner.sh trivy "$RUNNER_TEMP/projectflow-tools"
+      - name: Scan packaged Java dependencies (high and critical)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          jars=(backend/target/*.jar)
+          test "${#jars[@]}" -eq 1
+          scan_dir="$(mktemp -d "$RUNNER_TEMP/projectflow-java.XXXXXX")"
+          trap 'rm -rf "$scan_dir"' EXIT
+          cp "${jars[0]}" "$scan_dir/"
+          "$RUNNER_TEMP/projectflow-tools/trivy" rootfs "$scan_dir" \
+            --scanners vuln --pkg-types library --severity HIGH,CRITICAL --exit-code 1 \
+            --no-progress --timeout 10m --list-all-pkgs --format json --output backend/target/security-trivy.json
+          python3 - backend/target/security-trivy.json <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          packages = [package for result in report.get("Results", [])
+                      if result.get("Type") == "jar" for package in result.get("Packages", [])]
+          names = {package.get("Name") for package in packages}
+          if not {"org.springframework:spring-core", "org.postgresql:postgresql"}.issubset(names):
+              raise SystemExit("Java dependency scan coverage is incomplete; refusing a false pass.")
+          print("Java dependency scan coverage verified.")
+          PY
+
+  frontend:
+    name: Frontend tests, lint, types, build and dependency scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:9
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ''
+      CHROME_PATH: /usr/bin/google-chrome
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Require browser fixtures instead of skipping
+        run: test -x "$CHROME_PATH"
+      - run: node --test --test-concurrency=1 tests/*.test.mjs
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - name: Verify actual production response headers
+        run: node scripts/verify-production-headers.mjs
+      - name: Audit all npm dependencies (high and critical)
+        run: npm audit --audit-level=high --fetch-retries=1 --fetch-timeout=60000
+
+  secrets:
+    name: Redacted Git history secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned Gitleaks CLI
+        run: bash scripts/security/install-scanner.sh gitleaks "$RUNNER_TEMP/projectflow-tools"
+      - name: Scan reachable history without printing secret values
+        run: >-
+          "$RUNNER_TEMP/projectflow-tools/gitleaks" git .
+          --log-opts=--all --redact=100 --no-banner --exit-code=1
