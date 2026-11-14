@@ -3,7 +3,7 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { stat } from 'node:fs/promises';
 import { trackBrowser, devToolsConnection, cleanupBrowserFixture } from './helpers/browser-lifecycle.mjs';
-import { browserFixture, chromeAvailable, until } from './helpers/browser.mjs';
+import { browserFixture, chromeAvailable, until, clickButton } from './helpers/browser.mjs';
 
 function processFixture() {
   const browser = Object.assign(new EventEmitter(), { pid: 12345, exitCode: null, signalCode: null });
@@ -101,4 +101,21 @@ test('real browser shutdown cancels pending evaluation and removes its profile',
   const closing = fixture.close(); assert.equal(fixture.close(), closing);
   await closing; await pending;
   await assert.rejects(stat(fixture.directory), { code: 'ENOENT' });
+});
+
+test('button interaction waits for mounted and enabled controls and clicks once', { skip: !chromeAvailable, timeout: 30000 }, async t => {
+  const { evaluate } = await browserFixture(t, 'window.clicks=0;window.ready=true;');
+  await until(() => evaluate('window.ready===true'), 'fixture did not load');
+  let probes = 0;
+  const clicking = clickButton(async expression => { const value = await evaluate(expression); probes++; return value; }, 'Confirm');
+  await until(() => probes > 0, 'missing-button readiness was not checked');
+  assert.equal(await evaluate('window.clicks'), 0);
+  await evaluate(`const button=document.createElement('button');button.textContent='Confirm';button.disabled=true;button.onclick=()=>window.clicks++;document.body.append(button);`);
+  const before = probes;
+  await until(() => probes > before, 'disabled-button readiness was not checked');
+  assert.equal(await evaluate('window.clicks'), 0);
+  await evaluate(`document.querySelector('button').disabled=false`);
+  await clicking;
+  assert.equal(await evaluate('window.clicks'), 1);
+  await assert.rejects(clickButton(evaluate, 'Missing control', { timeout: 50 }), /Button not ready: Missing control/);
 });

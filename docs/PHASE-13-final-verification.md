@@ -552,3 +552,419 @@ Debian/Chromium is meaningful local coverage, not an exact GitHub runner image.
 Hosted behavior remains unverified. Temporary evidence/images are local artifacts,
 not committed dependencies or deployment prerequisites. Moderate dependency
 findings require separate triage; no suppressions or automatic fixes were used.
+
+## Consolidated Actions recovery investigation — 2026-11-14, `ddc0da8`
+
+> Historical access-limited pass. Superseded by the authenticated ten-run investigation below.
+
+**Verdict: PARTIALLY VERIFIED.** The complete local baseline passes, but actual
+GitHub failure diagnosis is blocked by unavailable run/PR evidence. **Zero remote
+workflow runs were retrieved/inspected.** Nine requested targets were individually
+attempted: main Actions metadata and PRs #1–#8. The reported failure of main run
+#10 and eight PR workflows is user-provided context, not independently confirmed
+logs. Run number 10 is not a known Actions database run ID.
+
+### GitHub evidence and failure matrix
+
+`gh auth status`, `gh run list` and `gh pr list` each failed because `gh` is not
+installed (exit 127). Neither GH_TOKEN nor GITHUB_TOKEN is configured; only their
+presence was checked, never values. Read-only, unauthenticated requests to
+`https://api.github.com/repos/kaviigfr/ProjectFlow/actions/runs?branch=main&per_page=30`
+and **each** `/pulls/1` through `/pulls/8` returned HTTP 404. The earlier unfiltered
+run/PR listing endpoints also returned 404. Public Actions/PR browser retrieval
+failed. This establishes lack of public evidence, not whether the repository is
+private, renamed or absent. No credentials were requested or credential stores
+read. Local refs contain main/origin/main only; no PR source trees or remote job
+logs were available.
+
+| Reported workflow target | Branch / SHA | Failed job | Failed step / error category | Root cause | Required action | Confidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Main run #10 | main / `ddc0da8` (supplied) | UNVERIFIED | UNVERIFIED; metadata 404 | Unknown | Obtain redacted run/jobs logs and runner versions | None for cause; high for access limitation |
+| PR #1 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #1 logs, dependency diff and base; then decide rerun/change | None |
+| PR #2 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #2 logs, dependency diff and base; then decide rerun/change | None |
+| PR #3 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #3 logs, dependency diff and base; then decide rerun/change | None |
+| PR #4 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #4 logs, dependency diff and base; then decide rerun/change | None |
+| PR #5 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #5 logs, dependency diff and base; then decide rerun/change | None |
+| PR #6 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #6 logs, dependency diff and base; then decide rerun/change | None |
+| PR #7 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #7 logs, dependency diff and base; then decide rerun/change | None |
+| PR #8 workflow(s) | PR head/base unavailable | UNVERIFIED | UNVERIFIED; PR API 404 | Unknown | Inspect #8 logs, dependency diff and base; then decide rerun/change | None |
+
+No failure grouping is justified beyond the shared **evidence-access limitation**.
+In particular, no evidence establishes a new browser, Chrome-version, Node-version,
+permission, missing-secret, dependency-compatibility, Trivy-download, lint, types,
+build, header or audit failure in these remote runs. Prior fixes cannot be declared
+ineffective because a later run failed at an unknown step.
+
+### Fresh local validation
+
+Evidence root (`R` below):
+`/private/var/folders/ry/nb1cxtvd1hsf82skx4s01bbh0000gn/T/projectflow-ci-recovery-58xbs6kb`
+(`/var/folders/...` is the equivalent macOS path). Fixtures copy current tracked
+source into `R/repo` and `R/mac`, with no local env files. Build artifacts and logs
+are outside the repository. Existing services/containers were not restarted.
+
+| Check | Actual result |
+| --- | --- |
+| Java 25 Maven verify/package | **PASS**, exit 0; 196 tests, zero failures/errors/skips; executable JAR with 92 nested libraries |
+| PostgreSQL fixtures | New Testcontainers PostgreSQL 17 only; restricted privileges, migrations/runtime separation, Auth stub, tenant checks and invitation outbox regressions pass |
+| Real Trivy Java scan | **PASS**, exit 0; Trivy **0.76.2**, **95 Java packages**; Spring Core **7.0.10**, PostgreSQL JDBC **42.7.14** detected; **zero HIGH/CRITICAL findings** |
+| Database availability | Both previously digest-verified official Aqua databases remain current: vulnerability DB updated Nov 14 07:01 UTC / next update Nov 15 07:01; Java index updated Nov 14 00:57 / next update Nov 17 00:57. Normal real scan uses freshness checks; no offline/skip-update flags |
+| Scanner failure enforcement | **PASS**; clean/MEDIUM synthetic reports exit 0, HIGH/CRITICAL and malformed reports exit 1; absent vulnerability DB and absent Java index each exit 1 |
+| Actual workflow shell enforcement | **PASS**; complete sentinel report exit 0; zero/partial/wrong-type packages exit 1; scanner error exit 2 and finding exit 1 propagate |
+| Linux frontend suite | **PASS**, 153/153, no failures/skips; Node **24.22.3**, npm **11.19.1**, Chromium **156.0.8078.79** |
+| macOS Google Chrome suite | **PASS**, 153/153, no failures/skips; host Node **26.13.0**, Google Chrome **157.0.8103.51** |
+| Interaction/lifecycle stability | **PASS**, three repetitions of 24 tests on **each** platform (144 total repeated test executions), no failures/skips |
+| Linux lint, route type generation, tsc, production build | **PASS**, each exit 0, initially clean fixture has no `.next` or `next-env.d.ts` |
+| Actual production headers | **PASS**, eight page/redirect/error/API/static responses, exit 0; new isolated preview, blank Supabase settings |
+| Linux npm audit | **PASS**, exit 0 at existing HIGH/CRITICAL threshold; seven existing moderate lint-toolchain entries, no HIGH/CRITICAL; no suppression/update |
+| Gitleaks | **PASS**, pinned **8.30.1**, all **21 reachable commits** (`git --log-opts=--all`), zero findings, exit 0; full redaction and report retained locally |
+| Workflow semantic validation | **PASS**, official **actionlint 1.7.12**, exit 0; binary archive checked against official release SHA-256 before execution |
+| YAML/security inspection | **PASS**, js-yaml parses workflow and Dependabot configuration; `contents: read`, no job permission escalation/error bypass/secret references, SHA-pinned actions, `persist-credentials: false`, full history checkout in secret job |
+| Existing Actions regressions | **PASS** within both 153-test suites, including executable Java coverage guard and route-type generation ordering |
+| Installer/whitespace | `bash -n scripts/security/install-scanner.sh` and `git diff --check`: **PASS** |
+
+Linux reproduction uses the existing local image
+`projectflow-frontend-ci-local:phase13`: Debian 12 ARM64 with Chromium, Docker
+`--init --shm-size=1g`, not Ubuntu 24.04 x86_64/Google Chrome. The exact GitHub
+runner image and remote resolved versions remain unavailable. A separate macOS
+run covers Google Chrome but uses Node 26, not CI Node 24. Backend uses local Java
+25.0.2 and Docker Desktop; no claim of exact GitHub Temurin/runner reproduction.
+
+The Linux fixture runs a fresh `npm ci --offline --cache /cache --no-audit --no-fund`
+from the previously verified disposable cache (373 locked packages). This differs
+from network `npm ci` in Actions; cold registry/install connectivity is unverified.
+The separate unchanged network audit command **did complete successfully**. No
+packages, lockfiles or native versions were changed. The real Trivy scan likewise
+proves current-cache analysis, not cold downloads on GitHub's network route. Its
+binary SHA-256 was checked against the previously verified installation before use.
+
+### Commands and machine evidence
+
+```sh
+# Attempted read-only GitHub CLI access: each returned command-not-found / 127.
+gh auth status
+gh run list --repo kaviigfr/ProjectFlow --limit 30 --json databaseId,headSha,headBranch,event,conclusion,displayTitle,number
+gh pr list --repo kaviigfr/ProjectFlow --state open --json number,title,headRefName,headRefOid,statusCheckRollup
+# Public API probes use Python urllib, no Authorization header; results in github-access.json.
+
+# In R/repo/backend; only disposable local test databases:
+DOCKER_HOST=unix://$HOME/.docker/run/docker.sock \
+TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw -B -ntp verify
+
+# Built JAR copied into R/scan; sentinel coverage checked from actual JSON:
+/tmp/projectflow-final-verification-oxffiqy5/tools/trivy \
+  --cache-dir /tmp/projectflow-trivy-recovery-eiy9la4i/cache rootfs "$R/scan" \
+  --scanners vuln --pkg-types library --severity HIGH,CRITICAL --exit-code 1 \
+  --no-progress --timeout 10m --list-all-pkgs --format json --output "$R/java-scan.json"
+python3 "$R/enforcement-checks.py"
+
+# Linux install in /opt/projectflow, before tests in /workspace/frontend:
+npm ci --offline --cache /cache --no-audit --no-fund
+# Each platform: three repetitions, stopping on any failure:
+for run in 1 2 3; do
+  node --test --test-concurrency=1 tests/browser-lifecycle.test.mjs \
+    tests/collection-pagination-interaction.test.mjs tests/team-interaction.test.mjs \
+    tests/theme-interaction.test.mjs tests/sprints-interaction.test.mjs || exit 1
+done
+node --test --test-concurrency=1 tests/*.test.mjs
+# Remaining frontend checks run on Linux:
+npm run lint
+npx next typegen
+npx tsc --noEmit
+npm run build
+node scripts/verify-production-headers.mjs
+npm audit --audit-level=high --fetch-retries=1 --fetch-timeout=60000
+
+# Repository root:
+bash scripts/security/install-scanner.sh gitleaks "$R/tools"
+"$R/tools/gitleaks" git . --log-opts=--all --redact=100 --no-banner --exit-code=1 \
+  --report-format json --report-path "$R/gitleaks-redacted.json"
+git rev-list --all --count
+"$R/tools/actionlint" .github/workflows/security-ci.yml
+bash -n scripts/security/install-scanner.sh
+git diff --check
+```
+
+Frontend env remains `NEXT_TELEMETRY_DISABLED=1`,
+`NEXT_PUBLIC_API_URL=http://127.0.0.1:9`, blank Supabase URL/key; Linux browser path
+is `/usr/bin/chromium`. No real Auth or webhook credentials were supplied. The
+real scan clears inherited TRIVY_* overrides and adds an external 660s deadline;
+negative missing-DB fixtures alone use offline/skip-update flags to force failure.
+Gitleaks installation uses the committed archive checksum. Actionlint's official
+v1.7.12 macOS ARM64 archive SHA-256 is
+`aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f`.
+
+Evidence includes `github-access.json`, `backend-summary.json`, `java-command.json`,
+`java-summary.json`, `java-scan.json`, `enforcement-results.json`,
+`gitleaks-redacted.json`, `yaml-security.json`, `actionlint-release.json`,
+`linux-verify.sh`, and `logs/` with backend/scanner exit files, individual Linux
+check statuses and all repeated/full-suite outputs. Every recorded Linux check
+exit is 0; scanner negative cases have the expected nonzero exits. Raw credential
+values were never printed. Local test success is not remote workflow success.
+
+### Remediation decisions, PR disposition and next actions
+
+**Files changed/created in the repository: only this document; no new repository
+files.** No new blocking application/workflow defect was reproduced or confirmed,
+so no speculative code, dependency, permission, assertion or security-gate changes
+were made. Existing lifecycle and sprint regressions remain meaningful and pass;
+route types are generated before checking. The unchanged Java rootfs/sentinel,
+HIGH/CRITICAL, full-history Gitleaks and production-header gates remain enforced.
+
+- **Main:** obtain the actual run #10 ID, failed jobs/steps and redacted logs, plus
+  runner/Chrome/Node versions. Compare the failed step with this fresh local evidence
+  before deciding a fix. No remote workflow was rerun or declared passing.
+- **PR #1:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #2:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #3:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #4:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #5:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #6:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #7:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+- **PR #8:** pending individual logs/head/base/dependency review; rerun vs change undetermined.
+
+All eight need separate evidence/retest decisions; none has established dependency
+incompatibility or a justified upgrade. No PR was merged, closed, updated or rerun.
+The baseline's three Dependabot ecosystems use the same `pull_request` workflow
+and need no configured repository secrets; actual PR manifests, account approval
+restrictions, merge refs, fork policies and error logs remain unverified.
+
+One new push to main **would trigger** the main workflow because no path filter
+excludes documentation. It cannot be called sufficient to resolve unknown failures,
+and does not independently retest eight PR heads. Prefer collecting logs and,
+where appropriate, rerunning the existing commit over an evidence-only push.
+[GitHub documents that reruns retain the original SHA/ref and actor privileges](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs):
+old PR runs may therefore need an authorized branch refresh/new event to include
+new baseline fixes; blindly rerunning does not import main changes.
+
+**Remaining blockers:** authenticated/readable remote evidence; exact Ubuntu/Google
+Chrome reproduction; cold registry/DB downloads on the Actions network; actual
+PR dependency compatibility. Moderate npm findings still need separate review.
+No push, staging, commit, merge, settings change, deployment, hosted Supabase access,
+production credential change or history rewrite occurred. Recommended commit title
+for this evidence-only change: `docs: record consolidated CI verification and remote evidence blockers`.
+
+## Authenticated ten-run diagnosis and repair — 2026-11-14
+
+**Verdict: READY TO RETEST main.** Two remaining test synchronization defects are
+fixed and the complete local baseline passes. **PR #6 (TypeScript 7) and PR #7
+(unpaired React DOM) remain blocked pending separate dependency work.** No new
+remote run was started or declared successful. This section supersedes the earlier
+404/access-limited matrix: authenticated read-only GitHub CLI is now available.
+
+### Confirmed remote failure matrix
+
+All **ten** supplied `/tmp/projectflow-ci-logs/*.log` files were read in full.
+Authenticated `gh run list`, `gh pr list`, `gh run view RUN_ID --json jobs,...` for
+each run, each PR's file diff via `gh api`, and the full main frontend job log
+confirm run/PR mapping and exact failing steps. Run number and PR number differ.
+Below, **FE tests** means frontend job step
+`Run node --test --test-concurrency=1 tests/*.test.mjs`; **BE verify** means backend
+job step `Backend tests and executable JAR` (`./mvnw -B -ntp verify`). Every listed
+failed step exited 1. Error counts are final failed-test diagnostics, not repeated
+progress output. Confidence is high for recorded errors and source-mapped races;
+the underlying reason for the one Maven download failure is unknown.
+
+| Run # / database ID | Target / evaluated source | Failed job/step | Exact diagnostic / category | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 / 43584701448 | main `f80f7bc` | FE tests | 3 × `ENOTEMPTY: directory not empty, rmdir .../browser/Default`; sprint `0 !== 1` at `sprints-interaction:57` | Already fixed in `ddc0da8` |
+| 2 / 43584760064 | PR #1, setup-java 6.2.0 | FE tests | 3 × profile `ENOTEMPTY` | Already fixed in `ddc0da8`; refresh PR base/retest |
+| 3 / 43584762645 | PR #2, setup-node 7.1.0 | FE tests **and BE verify** | 4 × profile `ENOTEMPTY`; `wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.zip` | Lifecycle fixed; separate bootstrap/download incident, not a setup-node dependency failure; retest |
+| 4 / 43584769586 | PR #3, checkout 7.0.1 | FE tests | 4 × profile `ENOTEMPTY`; sprint `0 !== 1` | Already fixed in `ddc0da8`; refresh/retest |
+| 5 / 43584843833 | PR #4, eslint-config-next 16.4.6 | FE tests | 1 × profile `ENOTEMPTY`; `Error: Uncaught`, `collaboration-interaction:36` | Lifecycle already fixed; discussion click synchronization fixed in this batch |
+| 6 / 43584867704 | PR #5, Next 16.4.6 | FE tests | 2 × profile `ENOTEMPTY`; sprint `0 !== 1` | Already fixed in `ddc0da8`; refresh/retest all downstream checks |
+| 7 / 43584890140 | PR #6, TypeScript 7.0.2 | FE tests | 27 failures: `TypeError: Cannot read properties of undefined (reading 'ReactJSX')` in fixture `typescript.cjs` | Genuine major-version compiler-API incompatibility; separate toolchain migration required; keep blocked |
+| 8 / 43584903734 | PR #7, react-dom 19.3.1 | Frontend `Run npm ci` | `ERESOLVE could not resolve`: react-dom 19.3.1 requires react `^19.3.1`, root pins react 19.3.0 | Genuine dependency mismatch; existing PR needs a paired compatible React update; keep blocked |
+| 9 / 43584921650 | PR #8, ESLint 10.14.0 | FE tests | 2 × profile `ENOTEMPTY`; `Error: Uncaught`, `team-interaction:40` | Lifecycle already fixed; team reload synchronization fixed in this batch; ESLint 10 lint compatibility still needs its own complete PR run |
+| 10 / 43589552323 | main `ddc0da8` | FE tests | Only `Error: Uncaught`, `team-interaction:37`; 152/153 tests pass | Remaining team reload race fixed in this batch; zero cleanup/sprint failures in this run |
+
+PR merge logs show the old PR runs evaluated heads merged into **`f80f7bc`**, not
+`ddc0da8`. Main run #10 therefore confirms that the previous cleanup and sprint
+fixes worked for that run; its different failure does not invalidate them.
+Backend jobs passed **9/10** runs (only run #3 failed before Maven started), and
+history-secret jobs passed **10/10**. Frontend lint/types/build/headers/audit were
+skipped after the first failure; those skipped checks are not passes. No log
+establishes missing-secret, permission, Trivy-database or Java-coverage failure.
+
+Runner evidence: Actions runner **2.338.2**, Ubuntu **24.04.5**, images
+`20261111.370.1` / `20261111.127.1`; Node **24.22.2**, npm **11.19.1**. Main's full
+frontend log confirms image `.127.1`. The backend download-failure log shows
+Temurin **25.0.5+8**. Exact Google Chrome version was not emitted; it is not inferred
+from a current runner-image page. Token/credential values were not printed.
+
+### Source diagnosis and minimal fixes
+
+1. **Team reload race (main and ESLint PR):** after role PATCH, the test waited for
+   `window.writes.length===2` then immediately dereferenced a Revoke button. The
+   write is recorded before response processing and `useCollectionPages` hides
+   invitation data during the revision reload. After revocation, Remove can also
+   temporarily disappear during member reload. The production behavior is correct.
+   `Error: Uncaught` is the exact generic error emitted by the evaluation helper;
+   stack locations, source and the controlled loading regression establish the
+   missing-control cause. No more detailed remote exception text is invented.
+2. **Discussion race (eslint-config-next PR):** the test clicked Delete then Cancel
+   deletion back-to-back without waiting for the latter control to render. It also
+   used whole-body text to detect an edit, which can match the edit form before
+   the refreshed comment is ready. It now waits for the actual comment body and
+   for ready controls. A held post-edit GET refresh verifies zero rendered comment
+   rows until release; the delayed activity fixture now returns activity records,
+   rather than incorrectly returning comments for both resources.
+3. **Shared interaction helper:** `clickButton` polls for an existing, enabled
+   target and clicks in the **same browser evaluation**, eliminating the separate
+   lookup/click race. It clicks once, propagates evaluation errors, and fails after
+   a bounded deadline for permanently missing controls. No exception retry/silence
+   or arbitrary UI sleep was added. Existing payload/count, cancellation/no-write,
+   permissions, tenant reset, script-injection and theme assertions remain intact.
+4. **Deterministic regressions:** the team fixture holds its invitation reload,
+   asserts loading/no Revoke, releases it, and requires the saved ADMIN role before
+   continuing. The discussion fixture explicitly releases its refresh responses.
+   A new real-browser helper regression starts without a button, then supplies a
+   disabled button, verifies no clicks in either state, enables it and requires
+   exactly one click. A permanently absent control must reject. Lifecycle cleanup
+   tests and controlled sprint-response assertions remain unchanged and pass.
+5. **React update prevention:** `.github/dependabot.yml` groups future React and
+   React DOM **minor/patch version updates**, preserving their paired resolution.
+   This uses the documented [Dependabot groups option](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups).
+   It does not change installed versions, ignore advisories, automatically accept
+   major upgrades, or repair/modify the existing PR #7 branch. Separate security
+   updates retain their existing handling; no security gate was changed.
+
+The TypeScript 7 PR supplies a different compiler surface from the installed
+TypeScript 5.9.3 API required by the test loader (`JsxEmit.ReactJSX`, ModuleKind,
+ScriptTarget and transpileModule). Fixing it is separate migration work, not grounds
+for removing browser tests or automatically upgrading main. For React DOM, use a
+separate reviewed pair such as React/React DOM 19.3.1, regenerate the lockfile and
+run full gates; never use `--force` or `--legacy-peer-deps` to conceal this conflict.
+No evidence currently warrants a main dependency update.
+
+The Maven failure is classified as bootstrap infrastructure, with the precise
+HTTP/TLS/network cause **unverified** because wrapper wget ran quietly. The same
+unchanged official URL returned HEAD **200** during this investigation; nine other
+backend runs succeeded. A fresh wrapper-cache bootstrap was additionally tested
+locally (result below). No arbitrary Maven version change or broad test retry was
+introduced to mask a failed build.
+
+### Fresh complete verification
+
+Evidence root: `/tmp/projectflow-ci-repair-y7xz8xgw` (`R` below). Both source copies
+use current modified tracked files, with no local env files or hosted credentials.
+Backend fixtures create disposable PostgreSQL 17 containers only. Local Linux is
+Debian 12 ARM64/Chromium **156.0.8078.79**, Node **24.22.3**, npm **11.19.1**;
+macOS additionally tests actual Google Chrome **157.0.8103.51** with Node **26.13.0**.
+These differ from Ubuntu x86_64/Node 24.22.2/Temurin 25.0.5; the backend uses local
+Java **25.0.2**. Exact hosted reproduction remains a remote retest prerequisite.
+
+| Validation | Result |
+| --- | --- |
+| `./mvnw -B -ntp verify` | **PASS**, exit 0; 196 tests, no failures/errors/skips; executable JAR built |
+| Linux full Node suite | **PASS**, 154/154; zero failures/skips, exit 0 |
+| macOS full Node suite | **PASS**, 154/154; zero failures/skips, exit 0 |
+| Linux repeated browser regressions | **PASS**, 3 × 29 tests (lifecycle, team, discussion, sprint, pagination, theme), no failures/skips |
+| Linux ESLint / typegen / TypeScript / build | **PASS**, each exit 0 |
+| Actual production response headers | **PASS**, eight route/redirect/error/API/static responses, exit 0 |
+| Linux npm audit | **PASS** at unchanged HIGH/CRITICAL threshold; seven moderate tooling entries, zero HIGH/CRITICAL, exit 0 |
+| Real Trivy 0.76.2 scan | **PASS**, 95 Java packages; actual Spring Core and PostgreSQL JDBC sentinels present; no HIGH/CRITICAL findings, exit 0 |
+| Scanner enforcement fixtures | **PASS**; HIGH/CRITICAL, malformed reports, missing vulnerability/Java DBs, zero/partial/wrong-type coverage and scanner errors fail with expected nonzero exits |
+| Full-history Gitleaks 8.30.1 | **PASS**, all 21 reachable commits, zero findings, exit 0; freshly checksum-verified installer binary and full redaction |
+| actionlint 1.7.12 / YAML security inspection | **PASS**, exit 0; React group parses; least privilege, commit pins, no error bypasses, no workflow secret references, full history checkout preserved |
+| Cold Maven wrapper bootstrap | **PASS**, fresh isolated wrapper cache downloads Maven 3.10.0 and runs `-v`, exit 0 (macOS curl; original runner used wget) |
+| Installer syntax / diff whitespace | **PASS** |
+
+Both verified official Trivy databases remain current (vulnerability next update
+Nov 15; Java next update Nov 17). The real scan uses normal freshness checks,
+no skip/offline flags, and a 660s outer deadline. The pinned executable digest is
+rechecked. Controlled negative cases alone intentionally omit databases. Linux
+installs 373 locked packages via a fresh offline npm-cache install, so cold Actions
+registry connectivity is not claimed; its separate network audit did complete.
+The existing seven moderate npm findings remain visible and were not suppressed.
+
+Actual commands, in the indicated disposable source directories:
+
+```sh
+# Authenticated READ ONLY; repeated for all ten IDs and PR numbers 1..8:
+gh run list --repo kaviigfr/ProjectFlow --limit 30 --json databaseId,headSha,headBranch,event,conclusion,number
+gh pr list --repo kaviigfr/ProjectFlow --state all --json number,title,headRefName,headRefOid,baseRefName
+gh run view RUN_ID --repo kaviigfr/ProjectFlow --json jobs,headSha,headBranch,event,number,conclusion
+gh api repos/kaviigfr/ProjectFlow/pulls/PR_NUMBER/files
+gh run view 43589552323 --repo kaviigfr/ProjectFlow --job FRONTEND_JOB_ID --log
+
+# R/repo/backend:
+DOCKER_HOST=unix://$HOME/.docker/run/docker.sock \
+TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw -B -ntp verify
+# Cold wrapper check: isolated MAVEN_USER_HOME, cleared wrapper auth/repository overrides:
+MAVEN_USER_HOME="$R/cold-maven" MVNW_VERBOSE=true ./mvnw -v
+
+# New Linux container: --rm --init --shm-size=1g; npm install in /opt/projectflow:
+npm ci --offline --cache /cache --no-audit --no-fund
+# /workspace/frontend (Chrome path required); three repetitions:
+for run in 1 2 3; do
+  node --test --test-concurrency=1 tests/browser-lifecycle.test.mjs \
+    tests/team-interaction.test.mjs tests/collaboration-interaction.test.mjs \
+    tests/sprints-interaction.test.mjs tests/collection-pagination-interaction.test.mjs \
+    tests/theme-interaction.test.mjs || exit 1
+done
+node --test --test-concurrency=1 tests/*.test.mjs
+npm run lint
+npx next typegen
+npx tsc --noEmit
+npm run build
+node scripts/verify-production-headers.mjs
+npm audit --audit-level=high --fetch-retries=1 --fetch-timeout=60000
+# Full Node suite also run in R/mac/frontend with Google Chrome.
+
+# Fresh packaged JAR copied to R/scan; no inherited TRIVY_* overrides:
+/tmp/projectflow-final-verification-oxffiqy5/tools/trivy \
+  --cache-dir /tmp/projectflow-trivy-recovery-eiy9la4i/cache rootfs "$R/scan" \
+  --scanners vuln --pkg-types library --severity HIGH,CRITICAL --exit-code 1 \
+  --no-progress --timeout 10m --list-all-pkgs --format json --output "$R/java-scan.json"
+python3 "$R/enforcement-checks.py"
+# Repository root; installer verifies committed checksum before execution:
+bash scripts/security/install-scanner.sh gitleaks "$R/tools"
+"$R/tools/gitleaks" git . --log-opts=--all --redact=100 --no-banner --exit-code=1 \
+  --report-format json --report-path "$R/gitleaks-redacted.json"
+"$PRIOR_EVIDENCE/tools/actionlint" .github/workflows/security-ci.yml
+bash -n scripts/security/install-scanner.sh
+git diff --check
+```
+
+Frontend env is telemetry off, API `http://127.0.0.1:9`, empty public Supabase
+URL/key; Linux CHROME_PATH `/usr/bin/chromium`. Source fixtures and evidence stay
+outside Git. `run-summary.json`, `diagnostic-summary.json`, per-run metadata JSON,
+`pr-N-files.json`, `runner-evidence.json`, `maven-distribution-probe.json`,
+`java-summary.json`, `java-command.json`, `enforcement-results.json`,
+`gitleaks-redacted.json`, `yaml-security.json` and individual `logs/*.exit` /
+`linux.status` retain evidence. Remote raw logs are local only; no credential or
+token values are included in this report.
+
+### Changed files and remaining remote actions
+
+Changes are limited to `.github/dependabot.yml`, `frontend/tests/helpers/browser.mjs`,
+`frontend/tests/browser-lifecycle.test.mjs`, `frontend/tests/team-interaction.test.mjs`,
+`frontend/tests/collaboration-interaction.test.mjs`, and this document (including
+preserved evidence from the earlier access-limited pass). No application, Maven,
+package manifest/lockfile, database, credential, security threshold or Actions
+permission change; no new repository files. Nothing staged or committed.
+
+- **Main:** after review and an authorized new push, require a new Ubuntu/Google
+  Chrome run to pass **all three jobs and all steps**, including downstream frontend
+  gates skipped in run #10. One push triggers main; no remote success is claimed.
+- **PR #1 setup-java / #2 setup-node / #3 checkout:** refresh onto the repaired
+  baseline and run every job. For #2, confirm cold Maven bootstrap and backend scan.
+  Action major-version review is still separate; their setup actions did execute.
+- **PR #4 eslint-config-next / #5 Next:** refresh/retest, including lint, typegen,
+  build and security gates previously skipped. Current logs show test races, not
+  established dependency incompatibility.
+- **PR #6 TypeScript 7:** keep blocked; design/test a compatible transpilation and
+  Next/TypeScript toolchain migration separately. Rerunning unchanged cannot fix it.
+- **PR #7 react-dom:** keep blocked; a separate aligned React/React DOM update and
+  regenerated lockfile must pass normal `npm ci` and all checks. New grouping only
+  prevents future independent version-update PRs; it leaves this branch untouched.
+- **PR #8 ESLint 10:** refresh/retest all gates; the recorded failure is the shared
+  team race, but lint was skipped and compatibility cannot be declared from it.
+
+An old workflow rerun retains its original SHA/ref; it does not import these fixes
+or `ddc0da8`. PR checks need an authorized refresh/new event incorporating the fixed
+base, not only a replay of old failed merge refs. No rerun, branch update, PR change,
+merge, push, staging, commit, deployment, hosted Supabase access, credential change,
+repository-settings change or history rewrite was performed. Recommended commit:
+`fix(ci): synchronize team and discussion tests and pair React updates`.

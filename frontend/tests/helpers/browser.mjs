@@ -19,6 +19,19 @@ export async function until(check, message, timeout = 10000) {
   throw new Error(message);
 }
 
+// Find readiness and click in one browser evaluation, avoiding a stale element
+// between separate probes. A missing/disabled control must eventually fail.
+export async function clickButton(evaluate, label, { prefix = false, timeout = 10000 } = {}) {
+  await until(() => evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find(button => {
+      const text = button.textContent.trim();
+      return ${JSON.stringify(prefix)} ? text.startsWith(${JSON.stringify(label)}) : text === ${JSON.stringify(label)};
+    });
+    if (!button || button.disabled) return false;
+    button.click(); return true;
+  })()`), `Button not ready: ${label}`, timeout);
+}
+
 export const chromeAvailable = !!chrome;
 
 export async function browserFixture(t, entrySource, { headScript = "", responseHeaders = {} } = {}) {

@@ -1,7 +1,7 @@
 import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserFixture,chromeAvailable,until } from './helpers/browser.mjs';
+import { browserFixture,chromeAvailable,until,clickButton } from './helpers/browser.mjs';
 test('Team invite, confirmations, roles, revocation, theme inheritance and organization resets', {skip:!chromeAvailable,timeout:60000},async t=>{
  const {evaluate,command}=await browserFixture(t,`
  import React from 'react';import {createRoot} from 'react-dom/client';import {TeamPanel} from '@/components/team-panel';
@@ -13,9 +13,15 @@ test('Team invite, confirmations, roles, revocation, theme inheritance and organ
  if(url.includes('/invitations/'))window.invites=[];else window.members=window.members.filter(m=>m.id!==member);return new Response(null,{status:204});}
  return Response.json(url.endsWith('/members')?window.members:window.invites)};
  ${collectionPageFixture}
+ const pagedFetch=window.fetch;window.holdInvitations=false;window.releaseInvitations=null;
+ window.fetch=(url,options={})=>{
+  if(window.holdInvitations&&(options.method||'GET')==='GET'&&new URL(url,location.origin).pathname.endsWith('/invitations'))
+   return new Promise(resolve=>{window.releaseInvitations=()=>{window.holdInvitations=false;resolve(pagedFetch(url,options));};});
+  return pagedFetch(url,options);
+ };
  const root=createRoot(document.getElementById('root'));window.renderTeam=(role='OWNER',id=org)=>{window.mode=role;root.render(<div className="dashboard"><main style={{width:'100%',padding:20}}><TeamPanel key={id+role} organization={{id,name:'Test team',slug:'test',membershipRole:role}} currentUserId={owner}/></main></div>)};window.renderTeam();
  `);
- const click=async label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+ const click=label=>clickButton(evaluate,label);
  await until(()=>evaluate('document.body.textContent.includes("Last owner")'),'members missing');
  assert.equal(await evaluate('document.querySelectorAll(".team-list .team-row-actions button").length'),3);
  await evaluate(`(()=>{const e=document.querySelector('#invite-email');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'new@example.test');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -23,21 +29,28 @@ test('Team invite, confirmations, roles, revocation, theme inheritance and organ
  assert.deepEqual(await evaluate('window.writes[0].body'),{email:'new@example.test',role:'MEMBER'});
  await until(()=>evaluate('document.body.textContent.includes("new@example.test")'),'invitation missing');
  assert.ok(await evaluate('document.body.textContent.includes("Invitation created and queued for delivery.")'));
- await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Revoke')).click()`);
+ await clickButton(evaluate,'Revoke',{prefix:true});
  await until(()=>evaluate('!!document.querySelector("dialog[open]")'),'confirmation missing');await click('Cancel');assert.equal(await evaluate('window.writes.length'),1);
- await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Remove')).click()`);
+ await clickButton(evaluate,'Remove',{prefix:true});
  await until(()=>evaluate('!!document.querySelector("dialog[open]")'),'removal confirmation missing');
  await evaluate(`document.documentElement.dataset.theme='light'`);assert.equal(await evaluate('getComputedStyle(document.querySelector("dialog")).colorScheme'),'light');
  await evaluate(`document.documentElement.dataset.theme='dark'`);assert.equal(await evaluate('getComputedStyle(document.querySelector("dialog")).colorScheme'),'dark');
  await click('Cancel');
  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Change role')&&b.textContent.includes('Member')).click()`);
  await until(()=>evaluate('!!document.querySelector("#member-role")'),'role dialog missing');
- await evaluate(`document.querySelector('#member-role').value='ADMIN';document.querySelector('#member-role').dispatchEvent(new Event('change',{bubbles:true}))`);await click('Confirm');
+ await evaluate(`window.holdInvitations=true;document.querySelector('#member-role').value='ADMIN';document.querySelector('#member-role').dispatchEvent(new Event('change',{bubbles:true}))`);await click('Confirm');
  await until(()=>evaluate('window.writes.length===2'),'role not saved');assert.deepEqual(await evaluate('window.writes[1].body'),{role:'ADMIN'});
- await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Revoke')).click()`);
+ // A dispatched PATCH is not a completed refresh: keep the invitation reload
+ // pending so this regression exercises the exact missing-Revoke window from CI.
+ await until(()=>evaluate('typeof window.releaseInvitations==="function"'),'invitation reload missing');
+ assert.ok(await evaluate('document.body.textContent.includes("Loading invitations")'));
+ assert.equal(await evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent.startsWith("Revoke"))'),false);
+ await evaluate('window.releaseInvitations()');
+ await until(()=>evaluate('[...document.querySelectorAll(".team-members li")].some(row=>row.textContent.includes("Member")&&row.textContent.includes("ADMIN"))'),'saved member role did not render');
+ await clickButton(evaluate,'Revoke',{prefix:true});
  await until(()=>evaluate('!!document.querySelector("dialog[open]")'),'revoke confirmation missing');await click('Confirm');
  await until(()=>evaluate('window.writes.length===3'),'revoke not saved');assert.ok((await evaluate('window.writes[2].url')).includes('/invitations/'));
- await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Remove')).click()`);
+ await clickButton(evaluate,'Remove',{prefix:true});
  await until(()=>evaluate('!!document.querySelector("dialog[open]")'),'remove confirmation missing');await click('Confirm');
  await until(()=>evaluate('window.writes.length===4'),'remove not saved');assert.ok((await evaluate('window.writes[3].url')).includes('/members/'));
  await evaluate(`window.renderTeam('ADMIN')`);await until(()=>evaluate('!!document.querySelector("#invite-role")'),'admin view missing');

@@ -2,14 +2,14 @@ import { collectionPageFixture } from "./fixtures/collection-pages.mjs";
 import { taskPageFixture } from "./fixtures/task-pages.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserFixture,chromeAvailable,until,pause } from './helpers/browser.mjs';
+import { browserFixture,chromeAvailable,until,pause,clickButton } from './helpers/browser.mjs';
 test('discussion loads, mentions exact members, deduplicates retries, edits and confirms deletion', {skip:!chromeAvailable,timeout:60000},async t=>{
  const {evaluate}=await browserFixture(t,`
  import React from 'react';import {createRoot} from 'react-dom/client';import {TaskDiscussion} from '@/components/task-discussion';
  const org='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',task='33333333-3333-4333-8333-333333333333',user='44444444-4444-4444-8444-444444444444',other='55555555-5555-4555-8555-555555555555',at='2026-11-11T00:00:00Z';
  window.writes=[];window.comments=[];window.events=[];window.fail=0;window.failOnce=false;window.pendingState=false;window.delay=false;window.resolveReads=[];
  window.fetch=async(url,options={})=>{
- const method=options.method||'GET';if(method==='GET'){if(window.delay)return new Promise(resolve=>window.resolveReads.push(()=>resolve(Response.json({items:window.comments,nextCursor:null}))));return Response.json({items:url.includes('/activity')?window.events:window.comments,nextCursor:null})}
+ const method=options.method||'GET';if(method==='GET'){if(window.delay)return new Promise(resolve=>window.resolveReads.push(()=>resolve(Response.json({items:url.includes('/activity')?window.events:window.comments,nextCursor:null}))));return Response.json({items:url.includes('/activity')?window.events:window.comments,nextCursor:null})}
  const body=options.body?JSON.parse(options.body):null;window.writes.push({url,method,body});
  if(window.fail)return Response.json({error:'denied'},{status:window.fail});if(window.failOnce){window.failOnce=false;throw Error('offline')}
  if(method==='POST'){const comment={id:'66666666-6666-4666-8666-666666666666',organizationId:org,taskId:task,authorId:user,authorName:'Author',body:body.body,version:1,createdAt:at,updatedAt:at,deletedAt:null};window.comments=[comment];window.events=[{id:'77777777-7777-4777-8777-777777777777',organizationId:org,taskId:task,actorId:user,actorName:'Author',eventType:'COMMENT_CREATED',fieldName:null,beforeValue:null,afterValue:null,commentId:comment.id,createdAt:at}];return Response.json(comment,{status:201})}
@@ -20,7 +20,7 @@ test('discussion loads, mentions exact members, deduplicates retries, edits and 
  ${collectionPageFixture}
  const root=createRoot(document.getElementById('root'));window.scope=(id=org,author=user)=>root.render(<div className="dashboard"><main style={{padding:20,width:'100%'}}><TaskDiscussion key={id+author} organizationId={id} projectId={project} taskId={task} userId={author} members={[{id:user,fullName:'Author',role:'OWNER'},{id:other,fullName:'Teammate',role:'MEMBER'}]} onPending={v=>window.pendingState=v}/></main></div>);window.scope();
  `);
- const click=async label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+ const click=label=>clickButton(evaluate,label);
  const text=async(selector,value)=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await until(()=>evaluate('document.body.textContent.includes("No comments yet")'),'empty comments missing');assert.equal(await evaluate('window.writes.length'),0);
  await text('.comment-composer textarea','Hello');
@@ -32,7 +32,12 @@ test('discussion loads, mentions exact members, deduplicates retries, edits and 
  assert.equal(await evaluate('document.querySelector(".comment-mention").textContent'),'@Teammate');
  await until(()=>evaluate('document.body.textContent.includes("added a comment")'),'activity missing');
  await click('Edit comment');await text('.comment-list textarea','Edited plain text <script>alert(1)</script>');
- await click('Save comment');await until(()=>evaluate('document.body.textContent.includes("Edited plain text")'),'edit missing');assert.equal(await evaluate('window.writes.at(-1).body.version'),1);assert.equal(await evaluate('document.querySelectorAll(".comment-body script").length'),0);
+ await evaluate('window.delay=true');
+ await click('Save comment');
+ await until(()=>evaluate('window.resolveReads.length===2'),'post-edit refresh reads missing');
+ assert.equal(await evaluate('document.querySelectorAll(".comment-list li").length'),0);
+ await evaluate('window.delay=false;window.resolveReads.splice(0).forEach(resolve=>resolve())');
+ await until(()=>evaluate('document.querySelector(".comment-body")?.textContent.includes("Edited plain text")'),'edit missing');assert.equal(await evaluate('window.writes.at(-1).body.version'),1);assert.equal(await evaluate('document.querySelectorAll(".comment-body script").length'),0);
  await click('Delete comment');await click('Cancel deletion');assert.equal(await evaluate('window.writes.filter(w=>w.method==="DELETE").length'),0);
  await click('Delete comment');await click('Confirm delete');await until(()=>evaluate('document.body.textContent.includes("Comment deleted.")'),'delete missing');assert.ok((await evaluate('window.writes.at(-1).url')).endsWith('?version=2'));
  await evaluate(`window.scope('11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555')`);await pause(100);assert.equal(await evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent==="Edit comment")'),false);
