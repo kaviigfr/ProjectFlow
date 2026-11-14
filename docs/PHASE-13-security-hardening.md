@@ -6,6 +6,11 @@ The original SEC-004/005/006 run left SEC-003 untouched. The subsequent authoriz
 SEC-003 sprint is recorded in [its implementation report](SEC-003-implementation-report.md).
 This report does not supersede SEC-002's contracts.
 
+Consolidated follow-up: [2026-11-14 final local verification](PHASE-13-final-verification.md)
+proves a restricted runtime/migration-role pattern in disposable PostgreSQL. Hosted
+privileges and real Java vulnerability findings remain unverified; see that report
+for the deployment checklist and current scanner/network evidence.
+
 ## Finding statuses
 
 | Finding | Status |
