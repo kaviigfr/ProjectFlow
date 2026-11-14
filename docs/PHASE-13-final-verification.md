@@ -1,8 +1,38 @@
-# Phase 13 — consolidated local security verification
+# Phase 13 — security verification and CI evidence
+
+## Current Phase 13 status — verified main CI
+
+**Verification date: 2026-11-14 (UTC and Asia/Colombo). Overall CI conclusion:
+SUCCESS.** Authenticated read-only GitHub metadata and job logs independently
+confirm [Actions run **43594153419**](https://github.com/kaviigfr/ProjectFlow/actions/runs/43594153419)
+for main commit **`8d650182e58e96999bb241e2e2df5085e43d5794`**. The push run started
+at **12:18:24 UTC** and completed at **12:21:18 UTC** (17:51:18 Asia/Colombo).
+Every recorded step in all three jobs concluded success:
+
+| Job | Conclusion | Evidence |
+| --- | --- | --- |
+| Backend tests, build and dependency scan | **SUCCESS** | 196 tests, zero failures/errors/skips; package build; fresh vulnerability and Java DB downloads; completed Trivy scan and actual Java sentinel coverage guard |
+| Frontend tests, lint, types, build and dependency scan | **SUCCESS** | 154/154 tests, zero skips; lint, route type generation, tsc, production build, eight production-header responses and HIGH/CRITICAL npm audit all completed |
+| Redacted Git history secret scan | **SUCCESS** | Gitleaks scanned 30 reachable commits in the remote checkout; no leaks found |
+
+The npm audit still reports seven moderate tooling findings; success refers to the
+unchanged HIGH/CRITICAL gate, not zero advisories. Java analysis and required DB
+initialization completed on the real hosted runner. Earlier local 21-commit scans,
+download failures and READY TO RETEST/UNVERIFIED CI statements below are historical;
+this exact main commit now has independent remote success evidence.
+
+**Phase 13 implementation and main CI verification are complete.** Outstanding
+Dependabot changes are separate dependency-maintenance decisions; they do not
+invalidate the verified baseline. Successful isolated CI is **not hosted deployment
+clearance**: Supabase ACLs/RLS and runtime/migration credentials, real webhook
+idempotency, production encryption-key rotation/recovery, monitoring, ingress/TLS
+and repository protection settings remain unverified as documented below.
+No Phase 14 work is included. The Dependabot review at the end is the latest PR
+snapshot; earlier PR matrices are retained as dated investigation history.
 
 **2026-11-14, Asia/Colombo · baseline `main` / `a709732`, initially clean.**
 Restricted-role operation and security gate behavior passed in the initial local pass.
-**Latest Java result: PASS**, completed in the `7dfd94e` recovery follow-up below:
+**Local Java recovery result: PASS**, completed in the `7dfd94e` recovery follow-up below:
 95 detected Java packages, zero HIGH/CRITICAL findings, scanner exit 0. The original
 download failures are retained as historical evidence. This is **not production deployment clearance**.
 
@@ -968,3 +998,139 @@ base, not only a replay of old failed merge refs. No rerun, branch update, PR ch
 merge, push, staging, commit, deployment, hosted Supabase access, credential change,
 repository-settings change or history rewrite was performed. Recommended commit:
 `fix(ci): synchronize team and discussion tests and pair React updates`.
+
+## Dependabot finalization review — 2026-11-14
+
+Authenticated read-only inspection finds **eight open Dependabot PRs: #1–#6, #8,
+and #9**. PR #7 is closed/unmerged; no PR newer than #9 was returned by the all-state
+100-result listing. Main remains the verified `8d650182e58e96999bb241e2e2df5085e43d5794`.
+Current head checks, file diffs, lockfiles and comparison ancestry were inspected;
+historical failed checks are not treated as results against the repaired baseline.
+
+**Freshness:** open PRs #1–#6 and #8 have unchanged old heads, each **two main
+commits behind**, with merge base `f80f7bc`. Their displayed frontend failures are
+from the old run IDs in the ten-run matrix, so are **failed and outdated**. PR #2
+also shows the old backend Maven-bootstrap failure. All their history scans passed.
+A refresh must incorporate the repaired baseline before requesting new checks;
+simply replaying the same old run does not test current main.
+
+| PR / state | Dependency change | Current GitHub checks | Refresh? | Compatibility and recommended disposition |
+| --- | --- | --- | --- | --- |
+| [#1](https://github.com/kaviigfr/ProjectFlow/pull/1) OPEN | setup-java 5.0.0 → 6.2.0 | Old frontend FAIL; backend/history PASS; run 43584760064 | Yes, 2 behind | Inputs and Node 24 action runtime fit this workflow/runner. **Update branch, rerun, then consider merge** after action-change review; not currently approved as green |
+| [#2](https://github.com/kaviigfr/ProjectFlow/pull/2) OPEN | setup-node 6.0.0 → 7.1.0 | Old frontend and backend FAIL; history PASS; run 43584762645 | Yes, 2 behind | No registry/auth inputs affected by v7 changes are used. **Update/rerun**, including cold Maven bootstrap; consider merge only with complete new success |
+| [#3](https://github.com/kaviigfr/ProjectFlow/pull/3) OPEN | checkout 6.0.1 → 7.0.1 | Old frontend FAIL; backend/history PASS; run 43584769586 | Yes, 2 behind | Current triggers and credential opt-out fit v7. **Update/rerun**, then consider merge; retain commit pin, full-history depth and least privilege |
+| [#4](https://github.com/kaviigfr/ProjectFlow/pull/4) OPEN | eslint-config-next 16.4.5 → 16.4.6 | Old frontend FAIL; backend/history PASS; run 43584843833 | Yes, 2 behind | Patch candidate; no demonstrated dependency incompatibility. **Update/retest**, reviewing with Next patch #5 so framework/lint tooling stay aligned; no passing fresh checks yet |
+| [#5](https://github.com/kaviigfr/ProjectFlow/pull/5) OPEN | Next 16.4.5 → 16.4.6 | Old frontend FAIL; backend/history PASS; run 43584867704 | Yes, 2 behind | Patch candidate with current React 19 peer range. **Update/retest** runtime, browser tests, types, build, CSP/headers and audits; coordinate lint config #4 |
+| [#6](https://github.com/kaviigfr/ProjectFlow/pull/6) OPEN | TypeScript 5.9.3 → 7.0.2 | Old frontend FAIL (27 ReactJSX/compiler-API failures); backend/history PASS; run 43584890140 | Behind, but refresh alone insufficient | **Defer**. Browser transpiler requires the missing JS compiler API; locked TypeScript ESLint parser also excludes TS 7. Keep stable TS 5 until a separate compatible toolchain migration is verified |
+| [#7](https://github.com/kaviigfr/ProjectFlow/pull/7) CLOSED, unmerged | React DOM alone 19.3.0 → 19.3.1 | Historical npm ci ERESOLVE; run 43584903734 | No | Mismatched React 19.3.0. **Leave closed**, superseded by paired #9; no action taken in this review |
+| [#8](https://github.com/kaviigfr/ProjectFlow/pull/8) OPEN | ESLint 9.39.5 → 10.14.0 | Old frontend FAIL before lint; backend/history PASS; run 43584921650 | Behind, but refresh alone does not prove compatibility | **Defer**. Direct Next config peer permits >=9, but its locked React plugin excludes ESLint 10; a supported complete plugin chain and fresh lint/full CI are prerequisites |
+| [#9](https://github.com/kaviigfr/ProjectFlow/pull/9) OPEN | React **and** React DOM 19.3.0 → 19.3.1 | **All 3 jobs SUCCESS**, current run 43594250934 | No, 0 behind | Aligned patch pair, compatible with Next's React 19 range, full fresh CI passed. **Recommended merge candidate after human diff/lockfile review**; not merged by this agent |
+
+### Compatibility findings
+
+- **TypeScript 7 / Next:** the installed Next **16.4.5** documentation and
+  [current official Next TypeScript documentation](https://nextjs.org/docs/app/api-reference/config/typescript#using-typescript-7)
+  explicitly support the project-local TypeScript 7 **CLI**. It is therefore
+  incorrect to label Next itself universally incompatible with TS 7. This project's
+  test harness calls `require('typescript').transpileModule` and
+  `JsxEmit.ReactJSX`, which TS 7 does not provide. PR #6's locked
+  `@typescript-eslint/parser` **8.72.2** additionally declares TypeScript
+  **`>=4.8.4 <6.1.0`**. These concrete project-tooling constraints justify deferral,
+  independently of the stale-base test failures. No compiler-API shim, parser
+  override, ignored type error or major upgrade is introduced.
+- **ESLint 10 / Next config:** PR #8 locks ESLint **10.14.0**, whose Node engine
+  accepts CI Node 24, and eslint-config-next **16.4.5**, whose direct ESLint peer is
+  `>=9.0.0`. However, its nested `eslint-plugin-react` **7.37.5** declares
+  **`^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7`**, excluding 10. A successful npm
+  install or permissive parent range does not establish a supported plugin runtime.
+  The historical run never reached lint, so a specific ESLint 10 lint exception is
+  **not** claimed. Retain green ESLint 9; require compatible plugins and the
+  [ESLint 10 migration review](https://eslint.org/docs/latest/use/migrate-to-10.0.0)
+  before considering this major update. No peer-dependency bypass is appropriate.
+- **React pair:** #9's manifest and lockfile both use React/React DOM **19.3.1**;
+  React DOM's React peer `^19.3.1` is satisfied, and current Next allows `^19.0.0`.
+  Its head **`db452502b57533b8739a17e29998db59841b913a`** includes the exact verified
+  main commit (merge base equals `8d65018`, behind 0). Authenticated run
+  [**43594250934**](https://github.com/kaviigfr/ProjectFlow/actions/runs/43594250934)
+  matches that head, with **every step in all three jobs SUCCESS**. All jobs
+  completed by **2026-11-14 12:22:18 UTC**; the run was updated at **12:22:19 UTC**. The grouping configured in the repaired main branch
+  has produced the intended compatible pair. PR #7 was already closed unmerged at
+  **12:19:34 UTC**; that state was observed, not changed here.
+- **GitHub Actions majors:** inspected the proposed **exact pinned commits**'
+  `action.yml` and README, not just mutable version labels:
+  [setup-java 6.2.0](https://github.com/actions/setup-java/blob/77dd5b2ce225ea11469928ac317850245a74ae78/README.md),
+  [setup-node 7.1.0](https://github.com/actions/setup-node/blob/949feb2413d6458794dcd2491c4babbbce0c15c1/README.md),
+  [checkout 7.0.1](https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/README.md).
+  All use **node24**; the documented minimum runner **2.327.1** is below observed
+  hosted runner **2.338.2** (also above checkout's container-auth threshold 2.329.0).
+  ESM implementation changes require no input adaptation here. Setup-java retains
+  Temurin/Java 25 inputs. Setup-node's removed dummy auth-token fallback is irrelevant
+  because this workflow sets neither registry-url nor publishing credentials.
+  Checkout v7's safer fork handling for `pull_request_target`/`workflow_run` does
+  not affect the ordinary `pull_request` trigger used here. Never add its unsafe
+  opt-in. Preserve `persist-credentials: false`, `contents: read`, SHA pins and
+  history `fetch-depth: 0`. These are compatibility findings, **not fresh PR passes**.
+
+### Evidence, validation and scope
+
+Only **this documentation file** changes. No code/dependency fix is needed to
+finalize the now-green baseline; package manifests, lockfiles, test assertions,
+workflow/Dependabot configuration and security gates remain unchanged. Consequently
+no new code/dependency change triggers the requested full local regression cycle.
+The verified remote main run already executed backend verify/package, all frontend
+checks and both security scanners; the preceding local macOS/Linux verification is
+preserved above. **No local backend/frontend suite is claimed rerun in this
+finalization pass.** `git diff --check` and a final diff/scope check pass.
+
+Read-only commands used (with actual PR heads/main SHA for placeholders):
+
+```sh
+gh run view 43594153419 --repo kaviigfr/ProjectFlow \
+  --json databaseId,url,headSha,conclusion,createdAt,updatedAt,event,jobs
+gh run view 43594250934 --repo kaviigfr/ProjectFlow \
+  --json databaseId,url,headSha,headBranch,conclusion,createdAt,updatedAt,event,jobs
+gh pr list --repo kaviigfr/ProjectFlow --state open --limit 100 \
+  --json number,title,headRefOid,headRefName,statusCheckRollup
+gh api 'repos/kaviigfr/ProjectFlow/pulls?state=all&per_page=100'
+gh api repos/kaviigfr/ProjectFlow/pulls/PR_NUMBER
+gh api repos/kaviigfr/ProjectFlow/pulls/PR_NUMBER/files
+gh api repos/kaviigfr/ProjectFlow/compare/MAIN_SHA...PR_HEAD_SHA
+gh api 'repos/kaviigfr/ProjectFlow/contents/frontend/package-lock.json?ref=PR_HEAD_SHA'
+gh api 'repos/actions/ACTION/contents/action.yml?ref=PINNED_SHA'
+gh api 'repos/actions/ACTION/contents/README.md?ref=PINNED_SHA'
+gh run view 43594153419 --repo kaviigfr/ProjectFlow --job JOB_ID --log
+git diff --check
+git status --short
+```
+
+API JSON, exact action source/README, selected lockfiles and restricted local job
+logs are retained under `/tmp/projectflow-phase13-finalization-lwhst3fz`; no token
+or credential values were printed. Machine assertions match the PR #9 run and main head SHAs,
+all job/step conclusions and PR #9 ancestry. Open-check snapshots and all-state PR
+inspection cover #1–#9, including the closed PR and absence of newer PRs.
+
+### Safe execution order and outstanding limitations
+
+1. Review this documentation-only diff. No additional main code/dependency repair
+   is necessary to claim the recorded Phase 13 CI milestone.
+2. A human may review and merge #9 if its exact head/checks remain current; then
+   require the resulting **new main commit's** complete workflow to succeed. This
+   review does not authorize or perform that merge and cannot predeclare its result.
+3. Refresh/retest the compatible patch candidates #4/#5 and action candidates
+   #1–#3 against the then-current main. Review Next/lint-config alignment and action
+   major release changes. Merge only reviewed, fresh green updates, one controlled
+   change at a time; recheck main and remaining PR ancestry after each change.
+4. Leave #7 closed. Defer #6/#8 until their specific compiler/plugin constraints
+   are resolved in separate reviewed maintenance work; do not force a major version
+   just to remove a Dependabot notification. Keep existing security checks active.
+5. Retain the outstanding hosted-environment prerequisites: real Supabase object
+   ownership/ACLs/default privileges/RLS, least-privilege Auth lookups, separate
+   runtime/migration secret custody and startup configuration; production invitation
+   keys/rotation/restore, receiver deduplication, outbox monitoring, ingress/TLS and
+   repository protection settings. CI uses disposable fixtures and proves none of
+   those actual hosted properties. Moderate npm advisories still need separate triage.
+
+No PR was modified, closed, merged or rerun; no branch refresh, settings change,
+staging, commit, push, deployment, hosted Supabase access, credential change or Phase
+14 development was performed. Current green CI is evidence for its exact commit,
+not a permanent security guarantee or approval of stale PRs.
