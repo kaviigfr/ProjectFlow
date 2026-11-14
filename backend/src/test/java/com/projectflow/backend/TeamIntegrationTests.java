@@ -213,12 +213,12 @@ class TeamIntegrationTests {
     @Autowired com.projectflow.backend.collaboration.CollaborationService collaboration;
     @Autowired com.projectflow.backend.user.UserService users;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired com.projectflow.backend.team.outbox.InvitationOutbox outbox;
     @Test void failedDeliveryRollsBackAndMissingProfilesDoNotConsumeInvitations() throws Exception {
         var failing = new com.projectflow.backend.team.TeamService(jdbc, users, (email, token) -> {
             throw new com.projectflow.backend.api.ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INVITATION_DELIVERY_UNAVAILABLE", "Unavailable");
-        }, collaboration);
-        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
-        assertThrows(com.projectflow.backend.api.ApiException.class, () -> tx.executeWithoutResult(status -> failing.invite(org, owner, "invitee@example.test", "MEMBER")));
+        }, collaboration, outbox, transactions);
+        assertThrows(com.projectflow.backend.api.ApiException.class, () -> failing.invite(org, owner, "invitee@example.test", "MEMBER"));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM projectflow.organization_invitations", Integer.class));
         var created = invite("MEMBER");
         jdbc.update("DELETE FROM projectflow.app_users WHERE id = ?", invited);

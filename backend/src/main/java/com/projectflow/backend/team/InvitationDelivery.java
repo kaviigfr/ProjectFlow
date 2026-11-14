@@ -1,7 +1,7 @@
 package com.projectflow.backend.team;
 
-/** A token-bearing link may leave this boundary only through configured delivery. Never log arguments. */
+/** Local development link formatting only. Production delivery uses the encrypted outbox. Never log arguments. */
 public interface InvitationDelivery {
-    /** Returns a development link only when explicitly configured for local development; otherwise null. */
+    /** Returns a link only for explicitly gated local development; otherwise fails closed. */
     String deliver(String email, String token);
 }

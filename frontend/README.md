@@ -827,3 +827,15 @@ redaction. No production or Supabase credentials are required. To check a built
 frontend locally, run `node scripts/verify-production-headers.mjs`; it starts/stops
 only its own new preview. Use `PROJECTFLOW_PREVIEW_DIR` to point it at an isolated
 build when a development server already owns the normal output directory.
+
+
+### SEC-003 invitation delivery
+
+Invitation creation retains HTTP 201 and `{invitation,developmentLink}`. Production
+success means queued for delivery; the team panel says “Invitation created and queued
+for delivery.” The Pending invitation label describes acceptance, not email delivery.
+The one-time development link retains its existing “No email sent” label and gates.
+Delivery failures are operator-visible through sanitized backend warnings/metrics;
+there is no new browser status/resend endpoint. Managers can revoke then create a
+fresh invitation after operators resolve a delivery failure. See the backend SEC-003
+runbook for encryption prerequisites, idempotency, deployment and recovery.

@@ -2,15 +2,16 @@
 
 Local implementation on baseline `1fdd1ea`. No staging, commit, push, deployment,
 hosted Supabase access, migration/schema file change or existing process restart.
-SEC-003 is intentionally untouched and remains blocked on explicit V7/outbox and
-encrypted-token design approval. This report does not supersede SEC-002's contracts.
+The original SEC-004/005/006 run left SEC-003 untouched. The subsequent authorized
+SEC-003 sprint is recorded in [its implementation report](SEC-003-implementation-report.md).
+This report does not supersede SEC-002's contracts.
 
 ## Finding statuses
 
 | Finding | Status |
 | --- | --- |
 | SEC-001 database privileges | Prior browser-role isolation evidence recorded below; actual backend runtime role remains unverified |
-| SEC-003 webhook transactions | BLOCKED, intentionally not implemented; synchronous delivery still occurs under the organization transaction lock |
+| SEC-003 webhook transactions | Encrypted V7 outbox implemented locally; see [implementation/validation](SEC-003-implementation-report.md); hosted deployment pending |
 | SEC-004 lock ordering | Confirmed PostgreSQL deadlock reproduced; organization lock order fixed; real-service concurrency regressions added |
 | SEC-005 browser headers | Application baseline implemented and locally verified; deployment behavior remains to be verified |
 | SEC-006 CI scanning | Workflow and pinned scanner tooling implemented; local checks below; hosted Actions execution is not claimed; Java advisory result remains unverified; see final pre-commit correction |

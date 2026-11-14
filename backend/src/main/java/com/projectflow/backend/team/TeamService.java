@@ -2,6 +2,8 @@ package com.projectflow.backend.team;
 
 import com.projectflow.backend.pagination.*;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -27,13 +29,18 @@ public class TeamService {
     private final JdbcTemplate jdbc;
     private final UserService users;
     private final InvitationDelivery delivery;
+    private final com.projectflow.backend.team.outbox.InvitationOutbox outbox;
+    private final org.springframework.transaction.support.TransactionTemplate creationTransaction;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final RowMapper<Stored> MAPPER = (rs, row) -> new Stored(new Invitation(
             rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getString("email"), rs.getString("role"),
             rs.getObject("created_at", OffsetDateTime.class), rs.getObject("expires_at", OffsetDateTime.class),
             rs.getObject("accepted_at", OffsetDateTime.class), rs.getObject("revoked_at", OffsetDateTime.class)), rs.getObject("created_by", UUID.class));
     private final com.projectflow.backend.collaboration.CollaborationService collaboration;
-    public TeamService(JdbcTemplate jdbc, UserService users, InvitationDelivery delivery, com.projectflow.backend.collaboration.CollaborationService collaboration) {
+    public TeamService(JdbcTemplate jdbc, UserService users, InvitationDelivery delivery, com.projectflow.backend.collaboration.CollaborationService collaboration,
+            com.projectflow.backend.team.outbox.InvitationOutbox outbox, org.springframework.transaction.PlatformTransactionManager transactions) {
+        this.outbox = outbox;
+        this.creationTransaction = new org.springframework.transaction.support.TransactionTemplate(transactions);
         this.jdbc = jdbc; this.users = users; this.delivery = delivery; this.collaboration = collaboration;
     }
     private ApiException error(HttpStatus status, String code) { return new ApiException(status, code, "Team request could not be completed."); }
@@ -74,8 +81,18 @@ public class TeamService {
             (r,n)->new Invitation(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getString("email"),r.getString("role"),r.getObject("created_at",OffsetDateTime.class),r.getObject("expires_at",OffsetDateTime.class),r.getObject("accepted_at",OffsetDateTime.class),r.getObject("revoked_at",OffsetDateTime.class)),args.toArray());
         return new CollectionPage<>(Page.fromFetched(rows,request.page(),v->CursorCodec.encode(scope,new CursorCodec.TimestampPosition(v.createdAt(),v.id()))),jdbc.queryForObject("SELECT count(*) FROM projectflow.organization_invitations WHERE organization_id=?",Long.class,org));
     }
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public Created invite(UUID org, UUID user, String email, String requestedRole) {
+        if (TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Invitation admission requires no transaction.");
+        String preliminaryRole = manage(org, user, false);
+        if (!Set.of("ADMIN", "MEMBER").contains(requestedRole) || (!preliminaryRole.equals("OWNER") && !requestedRole.equals("MEMBER")))
+            throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
+        var reservation = outbox.prepare();
+        return creationTransaction.execute(status -> createInvitation(org, user, email, requestedRole, reservation));
+    }
+    private Created createInvitation(UUID org, UUID user, String email, String requestedRole,
+            com.projectflow.backend.team.outbox.InvitationOutbox.Reservation reservation) {
         String actorRole = manage(org, user, true);
         if (!Set.of("ADMIN", "MEMBER").contains(requestedRole) || (!actorRole.equals("OWNER") && !requestedRole.equals("MEMBER")))
             throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
@@ -84,7 +101,9 @@ public class TeamService {
                 SELECT 1 FROM projectflow.organization_memberships m JOIN auth.users u ON u.id = m.user_id
                 WHERE m.organization_id = ? AND lower(u.email) = ?
                 """, (rs, n) -> 1, org, normalized).isEmpty()) throw error(HttpStatus.CONFLICT, "ALREADY_MEMBER");
-        jdbc.update("UPDATE projectflow.organization_invitations SET revoked_at = clock_timestamp() WHERE organization_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= clock_timestamp()", org, normalized);
+        var expired = jdbc.query("UPDATE projectflow.organization_invitations SET revoked_at = clock_timestamp() WHERE organization_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= clock_timestamp() RETURNING id",
+                (r,n) -> r.getObject(1, UUID.class), org, normalized);
+        expired.forEach(id -> outbox.cancel(id, "INVITATION_EXPIRED"));
         if (!jdbc.query("SELECT 1 FROM projectflow.organization_invitations WHERE organization_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL", (rs, n) -> 1, org, normalized).isEmpty())
             throw error(HttpStatus.CONFLICT, "INVITATION_PENDING");
         byte[] bytes = new byte[32]; RANDOM.nextBytes(bytes);
@@ -93,7 +112,10 @@ public class TeamService {
                 INSERT INTO projectflow.organization_invitations (organization_id, email, role, token_hash, created_by, expires_at)
                 VALUES (?, ?, ?, ?, ?, now() + interval '7 days') RETURNING *
                 """, MAPPER, org, normalized, requestedRole, hash(token), user).getFirst().invitation();
-        return new Created(invitation, delivery.deliver(normalized, token));
+        try {
+            if (reservation != null) { outbox.publish(invitation, user, token, reservation); return new Created(invitation, null); }
+            return new Created(invitation, delivery.deliver(normalized, token));
+        } finally { Arrays.fill(bytes, (byte) 0); }
     }
     @Transactional
     public void revoke(UUID org, UUID id, UUID user) {
@@ -103,6 +125,7 @@ public class TeamService {
         if (!actor.equals("OWNER") && !stored.invitation().role().equals("MEMBER")) throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
         if (stored.invitation().acceptedAt() != null) throw error(HttpStatus.CONFLICT, "INVITATION_USED");
         jdbc.update("UPDATE projectflow.organization_invitations SET revoked_at = COALESCE(revoked_at, clock_timestamp()) WHERE id = ?", id);
+        outbox.cancel(id, "INVITATION_REVOKED");
     }
     @Transactional
     public OrganizationMember changeRole(UUID org, UUID target, UUID actor, String nextRole) {
@@ -153,6 +176,7 @@ public class TeamService {
         if (role(invite.organizationId(), user) != null) throw error(HttpStatus.CONFLICT, "ALREADY_MEMBER");
         jdbc.update("INSERT INTO projectflow.organization_memberships (organization_id, user_id, role) VALUES (?, ?, ?)", invite.organizationId(), user, invite.role());
         jdbc.update("UPDATE projectflow.organization_invitations SET accepted_at = clock_timestamp(), accepted_by = ? WHERE id = ?", user, invite.id());
+        outbox.cancel(invite.id(), "INVITATION_ACCEPTED");
         return new Accepted(invite.organizationId());
     }
 }

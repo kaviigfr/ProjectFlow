@@ -74,6 +74,10 @@ class BackendApplicationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.team.TeamService team;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.team.outbox.InvitationOutbox outbox;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.team.outbox.InvitationOutboxWorker outboxWorker;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.collaboration.CollaborationService collaboration;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.sprint.SprintService sprints;

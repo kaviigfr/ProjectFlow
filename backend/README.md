@@ -339,8 +339,7 @@ For production configure:
 - `INVITATION_WEBHOOK_URL=https://your-private-mail-adapter.example/send`
 - `INVITATION_WEBHOOK_SECRET=<secret from your secret manager>`
 
-`InvitationDelivery` is the replaceable service boundary. The provided adapter
-POSTs JSON `{ to, subject, invitationUrl }` to the operator-configured HTTPS webhook
+`InvitationWebhookTransport` is the worker-only provider boundary. It POSTs JSON `{ to, subject, invitationUrl }` to the operator-configured HTTPS webhook
 with `Authorization: Bearer <secret>`, no redirects, and an eight-second timeout.
 Your adapter must authenticate that request, send the actual email, and return 2xx
 only after accepting delivery. The URL uses `/invitations/accept#token=...`.
@@ -348,9 +347,13 @@ Production responses contain `developmentLink: null`. No provider credentials ar
 hardcoded or sent to the browser. Keep proxy/provider request-body logging and
 analytics disabled for this flow, and never enable bearer-token/HTTP-wire logging.
 Application Web/JDBC diagnostics default to INFO to avoid recording request bodies.
-A timeout can mean delivery was accepted externally although the DB transaction
-rolled back; that link will be invalid, and a manager can create a fresh invitation.
-There is no automatic send retry, resend API, or plaintext-token outbox.
+HTTP 201 now means the invitation and encrypted delivery job committed together and
+are queued. HTTP runs after all database transactions/locks have ended. A timeout or
+crash after provider acceptance may cause a retry with the same token and
+`Idempotency-Key: projectflow-invitation-<job UUID>`. The receiver must durably
+deduplicate that key for at least seven days to avoid duplicate email. No plaintext
+token is stored; no resend/status endpoint is added. See the SEC-003 runbook below
+for mandatory encryption-key/profile settings before enabling webhook mode.
 
 Tests run with `./mvnw test` using disposable PostgreSQL 17 containers, including
 V4, hashing, permissions/tenant isolation, verified email (not JWT metadata),
@@ -911,8 +914,107 @@ Membership removal now acquires organization UPDATE before child locks; normal
 project/task/comment writers acquire compatible organization KEY SHARE before
 membership SHARE. A deterministic legacy-order test reproduces PostgreSQL 40P01;
 service concurrency tests preserve authorization, complete cleanup and audit state.
-No schema change is required. Invitation delivery (SEC-003) remains synchronous and
-blocked on explicit approval of a reliable outbox design. Browser-role isolation
+No schema change is required for SEC-004. SEC-003 uses the encrypted V7 outbox below. Browser-role isolation
 (SEC-001) does not establish least privilege for the unverified runtime database role.
 The new CI uses Java 25 and disposable PostgreSQL fixtures, builds the backend and
 scans its packaged dependencies, without hosted database credentials.
+
+
+## SEC-003: transactional invitation outbox operations
+
+V7 adds `projectflow.invitation_delivery_outbox` and `invitation_outbox_nonces`.
+Existing V1–V6 checksums, invitation records, authorization, acceptance and pagination
+contracts are unchanged. Existing invitations have no jobs and are never backfilled.
+The development link flow remains hash-only, gated to dev/nonproduction loopback.
+Disabled mode still returns sanitized 503. Never configure a test run with hosted DB
+credentials. The dedicated outbox integration fixture always creates its own container.
+
+In addition to the webhook variables above, provide:
+
+| Environment variable | Required value/default |
+| --- | --- |
+| `INVITATION_OUTBOX_KEYS_JSON` | Secret JSON object mapping full lowercase SHA-256 key fingerprints to standard-base64 encoded 32-byte keys; max 8 |
+| `INVITATION_OUTBOX_ACTIVE_KEY_ID` | Fingerprint of the active encryption key in that map |
+| `INVITATION_DELIVERY_PROFILE_ID` | Immutable version ID for the current site/webhook configuration, e.g. `mail-v1` |
+| `INVITATION_DELIVERY_PREVIOUS_PROFILES_JSON` | Optional object mapping old IDs to `{siteUrl,webhookUrl,secretEnv}`; max 7; secretEnv names start with `INVITATION_WEBHOOK_SECRET` |
+| `INVITATION_OUTBOX_WORKER_ENABLED` | `false`; explicitly enable on designated worker instances |
+| `INVITATION_OUTBOX_CONCURRENCY` | `2`, allowed 1–8 |
+| `INVITATION_OUTBOX_POLL_MS` | `2000`, allowed 1000–60000 |
+
+Generate dedicated random key material with `openssl rand -base64 32` **inside a
+trusted secret provisioning workflow**; compute SHA-256 of the decoded 32 bytes for
+its ID. Never paste output into source, shell arguments, tickets or logs. Inject keys
+through the secret manager/environment outside database backups. Do not reuse Auth,
+JWT, database or webhook secrets, keys across environments, or a key with a different
+nonce registry. Missing/invalid active keys/profiles prevent webhook startup. Missing
+historical keys/profile mismatches pause those jobs and alert; expiry cleanup needs
+no encryption key. Keep heap dumps, HTTP wire/body logging, SQL parameter diagnostics
+and Actuator environment/configprops value exposure disabled. Health HTTP exposes no
+outbox details. The backend creates no public operator/status endpoint.
+
+Deployment: verify no existing backend/DevTools watcher is running before introducing
+migration/classes, or use an isolated build checkout. Do not restart existing processes
+as part of this local sprint. For an authorized deployment, apply additive V7 with the
+migration operator; provision runtime DML on the two new tables without expanding
+browser/Auth privileges. Pause invitation creation and drain old synchronous binaries;
+start enqueue/cancellation code with workers OFF, validate queue/keys/profile, enable
+a worker, then resume creation. Ship the UI wording with it. Invalid configuration
+never falls back to synchronous sending. A paused worker may accumulate jobs, so
+queue alerts must be active before enabling creation.
+
+Rotate by distributing new B plus old A to all API/worker instances first; then switch
+active ID to B. Old jobs drain under A. No in-place re-encryption or key relabeling.
+Retain A for live jobs and the backup recovery window (at least seven days); target
+monthly rotation or before one million encryptions per key. Never purge nonce ledger
+rows just because jobs were deleted. Destroy a retired key permanently before a
+controlled bounded purge of its unreferenced reservations. Registry/key loss or a
+point-in-time restore requires a fresh active encryption key; restore old keys only
+for decrypting eligible old jobs. Start restored workers OFF, reconcile provider
+idempotency/deadlines, and never blindly replay old backups.
+
+Rollback: stop new creation/claiming, allow in-flight HTTP/leases to settle, keep V7
+and keys, and prefer a forward fix. An old binary lacks cancellation and may send
+synchronously; before a downgrade, cancel/erase queued jobs under organization-first
+locking and decide whether their invitations must also be revoked. Rotating an
+exposed encryption key does not invalidate already emailed links: revoke all affected
+still-valid invitations, including successful jobs, through an audited operator flow.
+Logical erasure cannot remove old ciphertext from WAL/backups or Java string copies.
+
+Workers reserve free capacity before SKIP LOCKED claiming; leases last 90 seconds.
+HTTP has 5-second connect / 8-second request / 10-second hard cancellation limits.
+At most eight claims, equal-jitter exponential backoff 15–30 seconds initially and
+900–1800 seconds capped, and bounded Retry-After up to one hour. Delivery ends by the
+earlier of 24 hours or invitation expiry. Terminal updates erase ciphertext atomically;
+maintenance runs every minute even with workers disabled, recovering at most 100
+leases/deadlines and purging 100 terminal rows older than 30 days per pass. An active
+claim UUID and unexpired lease fence acknowledgments; stale results cannot resurrect
+cancelled, deleted or re-leased jobs. SUCCEEDED means provider acceptance, not inbox
+arrival. An in-flight send may race cancellation, but acceptance always rechecks access.
+
+Operator visibility: warnings contain only fixed error codes, never recipient/token/
+URL/key/ciphertext/provider text. Micrometer records `projectflow.invitation.delivery`,
+`projectflow.invitation.outbox` (bounded measure tag), worker failures, stale results,
+attempt duration and poll age. Configure protected export/alerts in deployment; this
+change does not expose metrics anonymously or add an exporter dependency. Alert on
+any crypto/config/auth failure, new DEAD jobs, queue age >300 seconds, unavailable
+historical keys/profiles, rising recovery/lease failures, worker polling gaps and
+cleanup lag. Check registry growth and rotate before the key-use limit.
+
+Authorized DB operators may run these **read-only aggregates**, without selecting any
+ciphertext, token hash, nonce, URL, email or secret:
+
+```sql
+SELECT state, count(*), min(created_at) AS oldest_created_at,
+       count(*) FILTER (WHERE delivery_deadline < clock_timestamp()
+                        AND state IN ('PENDING','RETRY','LEASED')) AS overdue
+FROM projectflow.invitation_delivery_outbox GROUP BY state;
+SELECT last_error_code, count(*) FROM projectflow.invitation_delivery_outbox
+WHERE state = 'DEAD' GROUP BY last_error_code;
+SELECT key_id, count(*) AS reservations FROM projectflow.invitation_outbox_nonces GROUP BY key_id;
+```
+
+For failed jobs, correct provider/key/profile configuration, then have the manager
+revoke and create a fresh invitation through existing APIs. A DEAD pending invitation
+continues to block duplicates until revoke/expiry; there is no silent token replacement.
+Do not manually requeue terminal rows. See [design](../docs/SEC-003-outbox-design.md)
+and [validation/manual checks](../docs/SEC-003-implementation-report.md).

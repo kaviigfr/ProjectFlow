@@ -19,9 +19,10 @@ test('Team invite, confirmations, roles, revocation, theme inheritance and organ
  await until(()=>evaluate('document.body.textContent.includes("Last owner")'),'members missing');
  assert.equal(await evaluate('document.querySelectorAll(".team-list .team-row-actions button").length'),3);
  await evaluate(`(()=>{const e=document.querySelector('#invite-email');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'new@example.test');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
- await click('Send invitation');await until(()=>evaluate('window.writes.length===1'),'invite not sent');
+ await click('Create invitation');await until(()=>evaluate('window.writes.length===1'),'invite not sent');
  assert.deepEqual(await evaluate('window.writes[0].body'),{email:'new@example.test',role:'MEMBER'});
  await until(()=>evaluate('document.body.textContent.includes("new@example.test")'),'invitation missing');
+ assert.ok(await evaluate('document.body.textContent.includes("Invitation created and queued for delivery.")'));
  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Revoke')).click()`);
  await until(()=>evaluate('!!document.querySelector("dialog[open]")'),'confirmation missing');await click('Cancel');assert.equal(await evaluate('window.writes.length'),1);
  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Remove')).click()`);
