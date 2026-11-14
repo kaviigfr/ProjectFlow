@@ -406,3 +406,149 @@ HIGH/CRITICAL gates. This locally verified artifact is PASS, but remote Actions 
 hosted deployment prerequisites remain unverified. Temporary caches/evidence can be
 removed by the OS; do not rely on their indefinite retention or treat today's result
 as a permanent advisory clearance. No push, commit, staging or deployment occurred.
+
+## Frontend Actions reliability follow-up — 2026-11-14
+
+Scope: local fixes against `main` / `f80f7bc`; no backend, production UI,
+dependency, credential, security-threshold or lockfile changes. No hosted service,
+PR modification, push, staging, commit, deployment or existing-process restart.
+
+### Root causes and corrections
+
+- **Collection pagination, team and theme ENOTEMPTY:** all use
+  `frontend/tests/helpers/browser.mjs`. Teardown previously closed the CDP socket,
+  signaled only Chromium's parent and waited for `exit`, then immediately deleted
+  the profile. Parent exit does not establish child/stdio shutdown; subprocesses
+  can still write `browser/Default`. A signal also leaves `exitCode` null, so a
+  late exit listener could wait for an event already emitted. The new lifecycle
+  helper registers `close`/error tracking at spawn, uses a dedicated owned POSIX
+  process group, requests graceful `Browser.close`, waits for stdio and group
+  termination, and escalates TERM/KILL with bounded deadlines if necessary.
+  Cleanup is idempotent. A failed stop retains the profile and fails the test.
+  Only after shutdown does removal allow five filesystem retries, 100ms linear
+  backoff (at most 1.5s added). Persistent removal errors remain test failures.
+- **Pending operations:** CDP commands previously had no timeout/disconnect
+  rejection; HTTP handlers could still read the temporary bundle asynchronously.
+  Commands now reject on disconnect, close, send failure or deadline; startup
+  connection/probe waits are bounded. A supplementary stressed macOS run exposed
+  a one-shot five-second target-probe timeout introduced during this fix; it was
+  replaced with page-target readiness polling over a 20-second startup deadline,
+  with bounded two-second probes and last-error diagnostics. Persistent startup
+  failures remain failures. The bundle is read before serving, and
+  fixture HTTP connections and server are closed before directory removal.
+  Compiler-close errors are propagated. No arbitrary application waits added.
+- **Sprint assertion (expected one, got zero):** selecting `all` invokes
+  `TaskBoard.changeFilter`, sets loading, and asynchronously reloads tasks/members.
+  The original test counted cards immediately after dispatching `change`.
+  Production behavior is correct. The test now holds the mocked task response,
+  asserts loading and zero cards, releases it, waits for ready/exactly one card,
+  and retains the original count and task-dialog assertions. Another asynchronous
+  race in the same file now waits for the actual planned-destination option and
+  enabled confirmation button, retaining exact option count, payload, conflict
+  and no-fake-success assertions.
+- **Newly exposed clean-checkout TypeScript blocker:** the disposable Linux
+  checkout reproduced `TS2304: Cannot find name 'LayoutProps'` (exit 2) before a
+  first build. Existing local `.next` types had masked it. The workflow now runs
+  `npx next typegen` before its unchanged `npx tsc --noEmit`; this is the installed
+  Next.js CLI's documented sequence. A regression checks ordering before the
+  production build and forbids error bypasses. Type generation also supplies the
+  ignored `next-env.d.ts` in a fresh checkout.
+
+### Regression coverage and reproducibility
+
+`frontend/tests/browser-lifecycle.test.mjs` adds ten tests: parent exit preceding
+child/stdio closure; already-signaled closure; persistent process failure and
+TERM/KILL escalation; spawn failure; pending/future CDP rejection; deadlines/send
+errors; response completion/explicit close; cleanup ordering and persistent
+ENOTEMPTY; profile retention after failed stop; real browser shutdown with pending
+evaluation, idempotent close and profile absence. The sprint fixture deliberately
+controls response completion rather than relying on timing. Tests continue to
+fail on incorrect application state or persistent cleanup failures.
+
+Disposable evidence: `/tmp/projectflow-frontend-ci-2q9e41ar`. Linux uses a new
+Docker image `projectflow-frontend-ci-local:phase13`, Node **24.22.3**, npm
+**11.19.1**, Debian 12 ARM64, Chromium **156.0.8078.79**, `--init`, and 1GiB shared
+memory. The isolated copy includes repository workflow metadata, no local env
+files or credentials. Environment matches Actions except its browser path:
+`NEXT_TELEMETRY_DISABLED=1`, `NEXT_PUBLIC_API_URL=http://127.0.0.1:9`, empty
+`NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
+`CHROME_PATH=/usr/bin/chromium`. Browser availability is explicitly required.
+Supplementary macOS runs use Node **26.13.0**, Chrome **157.0.8103.51**.
+
+Initial Docker `npm ci --no-fund --no-audit` failed with registry `ECONNRESET`
+(exit 1, approximately 1397s); this was not reported as successful validation.
+Recovery reused downloaded image layers and a disposable copy of the local npm
+cache. `npm ci --offline --cache /cache --no-audit --no-fund` installed the locked
+packages. Three missing Linux native optional packages were fetched with
+`npm pack` at their exact locked versions (SWC 16.4.5, Tailwind oxide 4.3.5,
+lightningcss 1.33.0); all tarball SHA-512 values match `package-lock.json`.
+The final offline install added 373 packages. Installation's `--no-audit` only
+avoids a duplicate audit; the separate unchanged audit gate runs below. An early
+Linux fixture run omitted workflow metadata (one test-file failure); that fixture
+was corrected to mirror repository paths and include Python, then rerun. These
+setup failures are distinct from application failures. No dependency upgraded.
+
+Commands, from `frontend` with the above environment (Linux executes in the
+isolated `/workspace/frontend`):
+
+```sh
+test -x "$CHROME_PATH"
+# Three complete repetitions on EACH platform after the final startup fix:
+for run in 1 2 3; do
+  node --test --test-concurrency=1 tests/browser-lifecycle.test.mjs \
+    tests/collection-pagination-interaction.test.mjs tests/team-interaction.test.mjs \
+    tests/theme-interaction.test.mjs tests/sprints-interaction.test.mjs || exit 1
+done
+node --test --test-concurrency=1 tests/*.test.mjs
+npm run lint
+npx next typegen
+npx tsc --noEmit
+npm run build
+node scripts/verify-production-headers.mjs
+npm audit --audit-level=high --fetch-retries=1 --fetch-timeout=60000
+# Repository root:
+git diff --check
+```
+
+| Check | Linux Node 24 result | Supplementary macOS result |
+| --- | --- | --- |
+| Affected/lifecycle repetition | 3 × 24 passed; zero failed/skipped | 3 × 24 passed; zero failed/skipped |
+| Full Node suite | 153 passed; zero failed/skipped; exit 0 | 153 passed; zero failed/skipped; exit 0 |
+| ESLint | PASS, exit 0 | PASS, exit 0 |
+| Next route type generation | PASS, exit 0 | PASS, exit 0 |
+| TypeScript | PASS, exit 0, after generation | PASS, exit 0 |
+| Production build | PASS, exit 0 | PASS, exit 0 |
+| Actual production response headers | PASS, 8 responses; exit 0 | PASS, 8 responses; exit 0 |
+| npm audit, HIGH/CRITICAL threshold | PASS, exit 0; 7 moderate, no HIGH/CRITICAL | Same result, exit 0 |
+| Diff whitespace | PASS | PASS |
+
+The audit's seven moderate package entries trace to the existing development
+lint dependency chain's minimatch 10.2.6 advisory `GHSA-g3hv-75wg-m249` and its
+TypeScript ESLint dependents. They were not suppressed or auto-fixed. This is a
+passing HIGH/CRITICAL gate, not a claim of zero advisories.
+
+Evidence includes `linux-versions.log`, `linux-final-repeat-{1,2,3}.log`,
+`linux-all-tests.log`, `linux-final-checks.status`, individual `linux-*` check
+logs, the corresponding `mac-final-*` logs/status, install/build logs and
+`native-integrity.json`. All final Linux commands returned 0; the wrapper records
+each status separately rather than treating its own completion as proof of pass.
+The backend scanner's fail-closed coverage regression also passes within the full
+suite; backend/application database tests were outside this frontend-only change.
+**Local frontend verification: PASS. Sprint assertion and browser cleanup races:
+fixed, with controlled regression coverage and repeat-run evidence.**
+
+### Dependabot and remaining remote verification
+
+The `pull_request` trigger runs the same frontend job for Dependabot PRs, with no
+required hosted secrets. These harness and async assertion races, and the missing
+route-type generation step, can therefore affect those PRs too. No individual PR
+log was inspected, so this does not establish the cause of every Dependabot
+failure. No PR or dependency version was changed.
+
+**Remaining GitHub-only verification:** rerun Actions on Ubuntu 24.04 with its
+Google Chrome and resolved Node 24 version, including all backend/scanner/history
+jobs; confirm the first clean checkout and Dependabot PR runs pass. Linux ARM64
+Debian/Chromium is meaningful local coverage, not an exact GitHub runner image.
+Hosted behavior remains unverified. Temporary evidence/images are local artifacts,
+not committed dependencies or deployment prerequisites. Moderate dependency
+findings require separate triage; no suppressions or automatic fixes were used.

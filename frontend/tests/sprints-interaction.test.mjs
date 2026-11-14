@@ -33,6 +33,15 @@ test('project backlog, estimates, sprint creation/start, explicit completion and
  };
  ${taskPageFixture}
  ${collectionPageFixture}
+ // A controlled response proves that selecting All tasks starts a real asynchronous
+ // reload. It must show loading first and exactly one card only after this response.
+ const scopedFetch=window.fetch;window.holdAllTasks=false;window.releaseAllTasks=null;
+ window.fetch=(url,options={})=>{
+  const u=new URL(url,location.origin);
+  if(window.holdAllTasks&&(options.method||'GET')==='GET'&&u.pathname.endsWith('/tasks')&&!u.searchParams.has('sprint'))
+   return new Promise(resolve=>{window.releaseAllTasks=()=>{window.holdAllTasks=false;resolve(scopedFetch(url,options));};});
+  return scopedFetch(url,options);
+ };
  const root=createRoot(document.getElementById('root'));window.showBoard=(role='OWNER')=>root.render(<div className="dashboard"><main style={{width:'100%',padding:20}}><TaskBoard key={role} organization={{id:org,name:'Workspace',slug:'workspace',membershipRole:role}} project={p} currentUserId={user} onBack={()=>{}} onProjectDetails={()=>{}}/></main></div>);window.showBoard();
  `);
  const click=async text=>{await until(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===${JSON.stringify(text)}&&!b.disabled)`),'button not ready: '+text);return evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)};
@@ -54,7 +63,14 @@ test('project backlog, estimates, sprint creation/start, explicit completion and
  assert.deepEqual(await evaluate('window.writes.at(-1).body'),{unfinishedAction:'BACKLOG'});await until(()=>evaluate('document.body.textContent.includes("Historical snapshot")'),'historical snapshot missing');assert.ok(await evaluate('document.body.textContent.includes("0 / 1 tasks completed")'));assert.equal(await evaluate('document.querySelectorAll(".task-card").length'),0);
  for(const mode of ['light','dark']){await evaluate(`document.documentElement.dataset.theme='${mode}'`);assert.equal(await evaluate('getComputedStyle(document.querySelector(".sprint-planning")).colorScheme'),mode)}
  await select('[aria-label="Board view"]','active');await until(()=>evaluate('document.body.textContent.includes("No active sprint")'),'empty active sprint state missing');assert.equal(await evaluate('document.querySelectorAll(".task-card").length'),0);
- await select('[aria-label="Board view"]','all');assert.equal(await evaluate('document.querySelectorAll(".task-card").length'),1);await evaluate(`document.querySelector('[aria-label="View task Backlog task"]').click()`);await until(()=>evaluate('!!document.querySelector(".task-form")'),'existing task dialog failed');await evaluate(`document.querySelector('[aria-label="Close task dialog"]').click()`);
+ await evaluate('window.holdAllTasks=true');
+ await select('[aria-label="Board view"]','all');
+ await until(()=>evaluate('typeof window.releaseAllTasks==="function"'),'all-tasks request missing');
+ assert.ok(await evaluate('!!document.querySelector(".project-list-skeleton")'),'all-tasks loading state missing');
+ assert.equal(await evaluate('document.querySelectorAll(".task-card").length'),0);
+ await evaluate('window.releaseAllTasks()');
+ await until(()=>evaluate('!document.querySelector(".project-list-skeleton")&&document.querySelectorAll(".task-card").length===1'),'all-tasks view did not reload its task');
+ assert.equal(await evaluate('document.querySelectorAll(".task-card").length'),1);await evaluate(`document.querySelector('[aria-label="View task Backlog task"]').click()`);await until(()=>evaluate('!!document.querySelector(".task-form")'),'existing task dialog failed');await evaluate(`document.querySelector('[aria-label="Close task dialog"]').click()`);
  await evaluate(`window.showBoard('MEMBER')`);await until(()=>evaluate('!!document.querySelector(".sprint-filter select")'),'member view missing');assert.equal(await evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent==="New sprint")'),false);
  await command('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});assert.ok(await evaluate('document.querySelector(".sprint-planning").getBoundingClientRect().width<=375'));
 });
@@ -72,8 +88,11 @@ test('completion requires valid planned destination and presents backend conflic
  `);
  await until(()=>evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent==="Complete sprint")'),'active controls missing');await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Complete sprint').click()`);await until(()=>evaluate('!!document.querySelector("dialog")'),'confirmation missing');
  await evaluate(`document.querySelector('dialog select').value='SPRINT';document.querySelector('dialog select').dispatchEvent(new Event('change',{bubbles:true}))`);await until(()=>evaluate('document.querySelectorAll("dialog select").length===2'),'destination selector missing');assert.equal(await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Confirm completion").disabled'),true);
+ await until(()=>evaluate(`!!document.querySelectorAll("dialog select")[1]?.querySelector('option[value="55555555-5555-4555-8555-555555555555"]')`),'planned destination did not load');
  assert.equal(await evaluate('document.querySelectorAll("dialog select")[1].options.length'),2);
- await evaluate(`const el=document.querySelectorAll('dialog select')[1];el.value='55555555-5555-4555-8555-555555555555';el.dispatchEvent(new Event('change',{bubbles:true}))`);await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirm completion').click()`);
+ await evaluate(`const el=document.querySelectorAll('dialog select')[1];el.value='55555555-5555-4555-8555-555555555555';el.dispatchEvent(new Event('change',{bubbles:true}))`);
+ await until(()=>evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent==="Confirm completion"&&!b.disabled)'),'completion did not enable after choosing a destination');
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirm completion').click()`);
  await until(()=>evaluate('document.querySelector("[role=alert]")?.textContent.includes("planned sprint")'),'destination conflict missing');assert.equal(await evaluate('window.changed'),0);assert.deepEqual(await evaluate('window.writes[0]'),{unfinishedAction:'SPRINT',destinationSprintId:'55555555-5555-4555-8555-555555555555'});assert.ok(await evaluate('!!document.querySelector("dialog")'));
 });
 

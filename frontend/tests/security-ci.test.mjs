@@ -25,3 +25,12 @@ test('the actual CI coverage guard accepts Java dependencies but rejects empty, 
   assert.equal(result.status,expected,JSON.stringify(report)+': '+(result.error?.message||result.stderr));
  }
 });
+
+test('frontend CI generates Next route types before checking a clean checkout',()=>{
+ const frontend=workflow.slice(workflow.indexOf('  frontend:'),workflow.indexOf('  secrets:'));
+ const generate=frontend.indexOf('run: npx next typegen');
+ const check=frontend.indexOf('run: npx tsc --noEmit');
+ const build=frontend.indexOf('run: npm run build');
+ assert.ok(generate>=0&&generate<check&&check<build,'generate route types before strict type checking and building');
+ assert.doesNotMatch(frontend,/continue-on-error|ignoreBuildErrors/);
+});
