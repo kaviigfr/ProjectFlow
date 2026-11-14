@@ -1,9 +1,10 @@
 # Phase 13 — consolidated local security verification
 
 **2026-11-14, Asia/Colombo · baseline `main` / `a709732`, initially clean.**
-Local verification is complete. Restricted-role operation and security gate behavior
-**PASS**. Java vulnerability analysis remains **UNVERIFIED** because both required
-Trivy database downloads timed out. This is **not production deployment clearance**.
+Restricted-role operation and security gate behavior passed in the initial local pass.
+**Latest Java result: PASS**, completed in the `7dfd94e` recovery follow-up below:
+95 detected Java packages, zero HIGH/CRITICAL findings, scanner exit 0. The original
+download failures are retained as historical evidence. This is **not production deployment clearance**.
 
 No hosted Supabase/database access, existing credential/role changes, existing process
 restart, staging, commit, push or deployment. All database writes, role creation and
@@ -41,7 +42,10 @@ connection, then binds Spring solely to the restricted runtime account with Flyw
 OFF. The same test JVM necessarily holds fixture bootstrap credentials; this is a
 connection/ACL proof, not proof of production secret-process isolation.
 
-## Failed and UNVERIFIED items
+## Failed and UNVERIFIED items — initial pass
+
+The Java download/analysis rows below are historical and are superseded by the
+completed recovery follow-up. Hosted verification limitations remain open.
 
 **FAILED completed functional/security assertions: none.** Expected 42501/Flyway
 permission denials and synthetic severity failures are passing negative tests.
@@ -92,7 +96,7 @@ by application authorization, not by a per-request DB principal. Browser isolati
 and confidential runtime credentials are therefore essential. The full service suite
 and new cross-tenant routes verify that application boundary locally.
 
-## Java scan and moderate findings
+## Java scan and moderate findings — initial pass
 
 CI correctly scans a dedicated directory containing the executable JAR with **rootfs**,
 `--scanners vuln --pkg-types library --severity HIGH,CRITICAL --exit-code 1`, all package
@@ -181,7 +185,7 @@ Other evidence: `privilege-tests.log`, `backend-verify.log`, backend
 | Credential/startup separation | **LOCAL PATTERN PASS / DEPLOYMENT REQUIRED**: separate migration job holds DDL secret; runtime receives only DML credential and SPRING_FLYWAY_ENABLED=false; never put migration secret in runtime to avoid failure |
 | Browser isolation / Data API exposure | **LOCAL ACL PASS / HOSTED UNVERIFIED**: protect V7 as well as older tables, review actual default grants and schema exposure; local PostgreSQL does not emulate Supabase Data API settings |
 | Database transport / network | **UNVERIFIED**: validate production certificate-verified TLS, intended connection endpoints and network restrictions |
-| Java advisory gate | **UNVERIFIED / RELEASE BLOCKER**: obtain current vulnerability and Java index DBs, complete rootfs scan, confirm real package coverage, triage HIGH/CRITICAL and separately record lower findings |
+| Java advisory gate | **LOCAL PASS, recovery follow-up**: 95 Java packages, all 92 library JARs covered, zero HIGH/CRITICAL; rerun with current DBs in CI. Hosted Actions execution remains unverified |
 | npm moderate tooling triage | **OPEN, NOT HIGH GATE BLOCKER**: seven moderate findings; perform separate tested toolchain upgrade |
 | Dedicated encryption keys / rotation / restore | **LOCAL CRYPTO PASS / OPERATIONS UNVERIFIED**: provision 32-byte secret keys and fingerprint IDs, distribute old read keys, test rotation/recovery; fresh active key after registry loss or point-in-time restore |
 | Immutable destination profiles / provider | **LOCAL TRANSPORT PASS / RECEIVER UNVERIFIED**: validate HTTPS origins/secret version/profile digest and durable UUID/body deduplication for >=7 days |
@@ -200,8 +204,9 @@ Phase 13 report only to link this newer evidence. A temporary CI test harness in
 used the wrong fixture tool directory; corrected to the workflow's projectflow-tools
 path before recording the six passing cases. This was not a workflow defect.
 
-**Remaining blockers:** real Java advisory verification and hosted deployment checks
-above. Local privileges are demonstrated, not asserted for Supabase. Restore scanner
+**Initial blockers:** Java verification and hosted deployment checks above. The Java
+item is resolved by the recovery follow-up below; hosted checks remain open. Local
+privileges are demonstrated, not asserted for Supabase. Restore scanner
 registry connectivity or provision authenticated/trusted DB mirrors in the authorized
 CI environment, rerun the existing fail-closed scan and inspect actual Java results.
 Review scanner warnings and compare detected packages against the packaged inventory;
@@ -209,6 +214,195 @@ the two sentinel checks alone cannot prove coverage of all 92 nested libraries.
 Then obtain a separately authorized hosted metadata review and nonproduction
 key/provider/monitoring rollout check. No hosted action is part of this task.
 
-Git remains `main` / `a709732`: one new test, this new report and a cross-reference in
+Git at the initial verification was `main` / `a709732`: one new test, this new report and a cross-reference in
 the existing Phase 13 report, all unstaged/uncommitted. No production deployment is
 recommended until the release blocker and deployment prerequisites are resolved.
+
+
+## Trivy Java recovery follow-up — 2026-11-14, baseline `7dfd94e`
+
+**Verdict: PASS.** Both official databases are available and verified. Complete
+rootfs analysis returned **exit 0**, with **95 unique Java packages** and **zero
+HIGH/CRITICAL findings**. A separate all-severity scan also returned exit 0 with no
+known findings. No application database, credential, dependency or CI gate changed.
+This supersedes only the historical Java UNVERIFIED status, not hosted prerequisites.
+
+### Established download failure mechanism
+
+The pinned scanner remains **Trivy 0.76.2**, macOS ARM64. Its executable SHA-256
+`7a15c426f963473a485a4f315e21f8e2c881269d500bf0de35da13a4421fa108`
+matches the prior checksum-verified installation; the repository's archive pin remains
+`ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8`.
+
+Controlled HTTPS probes reached GHCR, Google's pull-through mirror and Aqua's public
+ECR authentication/manifests in roughly 0.5–1.3 seconds. GHCR/GCR advertised the same
+Java index digest; ECR's manifest agreed. The Java layer is **999,527,167 compressed
+bytes**, and the vulnerability layer is **140,338,451 bytes**. Initial 1 MiB range
+requests transferred around **173–178 KB/s**, with comparable HTTP/1.1 and HTTP/2
+results. A 3-minute single-stream budget is inadequate for those observed rates.
+Short native GHCR and ECR download reproductions also ended in deadline errors.
+No proxy environment variables were set. There is no evidence of a missing artifact,
+scanner schema incompatibility or an HTTP/2-specific failure. The physical reason for
+low/intermittent throughput is not established.
+
+A second issue explains the earlier over-deadline Java-only process: the pinned
+[Java updater uses context.Background()](https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/pkg/javadb/client.go)
+in its Update path. Do not rely solely on the CLI timeout for Java DB initialization;
+use an external process/CI deadline as well. Normal vulnerability downloads do honor
+the request/operation deadline. Repeated full attempts discard incomplete temporary
+payloads and cannot warm the missing cache.
+
+### Supported sources and recovery controls
+
+The version-matched [database configuration documentation](https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/docs/guide/configuration/db.md)
+lists GHCR, Docker Hub and public ECR plus Google's pull-through mirror. An ECR
+vulnerability-only attempt was bounded at 45 seconds and failed; it did not justify
+changing the workflow's default source order. No untrusted mirror, insecure TLS,
+credential/token workaround, engine downgrade or database substitution was used.
+
+The local recovery pins each official mirror OCI manifest/layer, retains completed
+HTTPS byte ranges, retries only missing bytes and verifies the **entire compressed
+layer SHA-256** before safe extraction into a new temporary cache. The archive must
+contain only metadata.json and the expected regular database file; symlinks/path
+traversal are rejected. Schema versions and upstream freshness metadata are checked.
+Upstream Version, UpdatedAt and NextUpdate remain unchanged, and provisioning refuses
+expired/future-dated metadata. After digest/freshness verification, only DownloadedAt
+records the actual completed download, matching Trivy's native
+[post-download bookkeeping](https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/pkg/db/db.go).
+Without that local timestamp, this version treats an imported vulnerability DB as
+potentially incomplete and tries to download it again. No advisory date was forged.
+Both actual scans used normal freshness checks, with **no offline/skip-update flags,
+ignore-unfixed, ignore files, VEX filtering or vulnerability suppressions**. Logs confirm
+the databases were accepted as current; no full re-download occurred during scanning.
+
+Evidence directory: `/tmp/projectflow-trivy-recovery-eiy9la4i`. Local recovery helper:
+`fetch-verified-db.py`; completed chunks are content-addressed there to avoid repeated
+large downloads. This helper is investigation machinery, not a CI replacement.
+The [version-matched connectivity guide](https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/docs/guide/advanced/air-gap.md)
+documents OCI database provisioning and required Java/Maven connectivity.
+
+
+### Verified databases and actual detection
+
+| Database | Official source and SHA-256 of compressed OCI layer | Upstream metadata (UTC) |
+| --- | --- | --- |
+| Vulnerabilities, schema 2 | `mirror.gcr.io/aquasec/trivy-db:2`; `7415fd94de4b1e4173145f693c671156d6fd93c645c35e76c4af4e080fe8a361` | Updated **2026-11-14 07:01:20Z**; next update **2026-11-15 07:01:20Z** |
+| Java index, schema 1 | `mirror.gcr.io/aquasec/trivy-java-db:1`; `7fd2ba5c26dc70e021bc57f9bd478227549e5e566c6515477a9f8e9dd9e4ef51` | Updated **2026-11-14 00:57:38Z**; next update **2026-11-17 00:57:38Z** |
+
+Both archives passed complete-byte digest verification, safe extraction and schema/
+freshness checks. Interrupted byte-range attempts resumed without discarding completed
+chunks. The actual cache is `/tmp/projectflow-trivy-recovery-eiy9la4i/cache`.
+No engine upgrade or schema compatibility workaround was required for Java 25 /
+Spring Boot 4: version 0.76.2 successfully analyzed the built artifact.
+
+The current backend was built in a fresh source copy with `-DskipTests package`,
+without starting the app or running any application-database tests. JAR SHA-256:
+`a2a3e5e2674d4e85b0ace1b4c84eb34e6807e1ca2a2016dfe4a7c47f6941ef33`.
+Trivy produced **one jar analysis result containing 95 distinct name/version pairs**:
+**92 packaged library identities + 2 embedded/shaded identities + the application**.
+Thus there are **94 dependency identities**, plus `com.projectflow:backend` itself.
+All 92 BOOT-INF/lib filenames reconcile with detected artifact names/versions; none
+are missing. Nimbus JOSE also exposes embedded gson 2.13.1 and jcip-annotations 1.0-1.
+
+| Representative actual detection | Installed version |
+| --- | --- |
+| org.springframework:spring-core | 7.0.10 |
+| org.postgresql:postgresql | 42.7.14 |
+| org.springframework.security:spring-security-core | 7.1.2 |
+| org.apache.tomcat.embed:tomcat-embed-core | 11.0.27 |
+| tools.jackson.core:jackson-databind | 3.1.7 |
+| org.flywaydb:flyway-core | 12.4.0 |
+| Hibernate core (Trivy identity org.hibernate:hibernate-core) | 7.4.13.Final |
+
+The exact workflow Python coverage guard was also executed against the real report:
+**exit 0**, “Java dependency scan coverage verified.” This is actual Java analysis,
+not a package inventory or a synthetic advisory result.
+
+### Findings and enforcement results
+
+| Validation | Actual exit/result |
+| --- | --- |
+| Complete HIGH/CRITICAL scan, --exit-code 1 | **0; no HIGH/CRITICAL findings** |
+| Separate UNKNOWN/LOW/MEDIUM/HIGH/CRITICAL scan, --exit-code 1 | **0; no known findings at any severity** |
+| Real report coverage guard | **0; Spring Core and PostgreSQL JDBC detected** |
+| Pinned Trivy conversion fixtures: clean / MEDIUM / HIGH / CRITICAL / malformed | **0 / 0 / 1 / 1 / 1**, all expected |
+| Intentionally absent DB fixtures: empty cache / Java index missing | **1 / 1**, both expected; incomplete scans never count as PASS |
+| Exact CI shell fixtures: complete / zero-Java / partial-Java / wrong-type / scanner-error / finding-error | **0 / 1 / 1 / 1 / 2 / 1**, all expected |
+| Existing frontend security-ci.test.mjs regressions | **2 passed, 0 failed/skipped** |
+| Backend package build / shell syntax / whitespace | Passed; no application runtime or database test started |
+
+There are **13 controlled enforcement cases** above. HIGH/CRITICAL synthetic records
+were never installed as application dependencies. Converted output retained package,
+installed version, advisory ID and fixed version; the fixture uses `fixture:uninstalled`,
+`1.0.0`, `SYNTHETIC-ONLY-HIGH` or `SYNTHETIC-ONLY-CRITICAL`, and `1.0.1`. The missing-DB
+negative cases alone use offline/skip-update flags to force a predictable failure
+without more network downloads; neither real scan nor CI received those flags.
+
+There are no actual Java advisory rows to list or compatible security updates to
+apply. No dependency/BOM/major-version changes were made. The seven moderate npm
+lint-tool findings from the initial pass remain separate; npm was not re-audited in
+this Java-only follow-up. No known-advisory scan proves absence of unknown defects
+or custom-code vulnerabilities. Unbundled build/test dependencies are outside this
+packaged-runtime-artifact scan.
+
+### Recovery commands, evidence and next action
+
+Investigation root below is new temporary storage, not an application database or a
+tracked artifact. The executable is the prior checksum-verified pinned binary; its
+file digest was rechecked before use. Exact argument arrays are also saved in
+`actual-scan-command.json` and `all-scan-command.json`.
+
+```sh
+R=/tmp/projectflow-trivy-recovery-eiy9la4i
+TRIVY=/tmp/projectflow-final-verification-oxffiqy5/tools/trivy
+# Small auth/manifest/HEAD probes; no complete blobs fetched:
+python3 "$R/registry-probe.py"
+# Digest-pinned recovery; rerunning resumes only missing ranges:
+python3 "$R/fetch-verified-db.py" vuln
+python3 "$R/fetch-verified-db.py" java
+# Actual runs also recorded as vuln-resume.log / java-resume.log after interruptions.
+# From the isolated backend source copy:
+./mvnw -B -ntp -DskipTests package
+# Real analysis, no inherited TRIVY_* overrides or local ignore/config files:
+"$TRIVY" --debug --cache-dir "$R/cache" rootfs "$R/scan" \
+  --scanners vuln --pkg-types library --severity HIGH,CRITICAL --exit-code 1 \
+  --no-progress --timeout 10m --list-all-pkgs --format json --output "$R/security-trivy.json"
+"$TRIVY" --cache-dir "$R/cache" rootfs "$R/scan" \
+  --scanners vuln --pkg-types library --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 1 \
+  --no-progress --timeout 10m --list-all-pkgs --format json --output "$R/security-trivy-all.json"
+# Controlled fixtures, then existing committed regression tests:
+python3 "$R/enforcement-checks.py"
+# From repository frontend:
+node --test tests/security-ci.test.mjs
+# Repository root:
+bash -n scripts/security/install-scanner.sh
+git diff --check
+```
+
+The real scan wrapper clears inherited TRIVY_* environment overrides and imposes an
+additional 660-second deadline. The tested high/critical command retained the CI
+rootfs/scanner/package-type/severity/exit/list-all-packages behavior. The only local
+configuration difference is the explicit, freshly verified cache directory.
+
+Machine evidence includes `registry-paths.json`, `range-follow-probes.json`, pinned
+OCI manifests, `*-download-evidence.json`, `vuln-cache-registration.json`,
+`actual-scan.log`/`.exit`, `security-trivy.json`, `security-trivy-all.json`,
+`scan-summary.json`, `all-findings-summary.json`, `coverage-actual.log`,
+`enforcement-results.json`, `ci-regression-tests.log` and `backend-package.log`.
+Detailed findings, if present in future reports, must retain PkgName, InstalledVersion,
+VulnerabilityID, Severity and FixedVersion when supplied; scanner errors or missing
+coverage must remain UNVERIFIED/nonzero rather than being interpreted as zero findings.
+
+**Changes:** only this document. No CI, installer, POM, lockfile, suppression or
+application code change was necessary. The existing gates and pinned scanner remain.
+The earlier 196 backend tests are historical validation, not claimed as rerun here.
+
+**Recommended next action:** retain the verified cache in an approved persistent
+scanner-cache location and rerun the unchanged CI scan with current databases. Cold
+native downloads on this local route remain slow; reliable CI should use a trusted
+pre-populated/mirrored cache with enough first-download time and a hard external
+process/job deadline. Keep automatic freshness checks and the existing coverage and
+HIGH/CRITICAL gates. This locally verified artifact is PASS, but remote Actions and
+hosted deployment prerequisites remain unverified. Temporary caches/evidence can be
+removed by the OS; do not rely on their indefinite retention or treat today's result
+as a permanent advisory clearance. No push, commit, staging or deployment occurred.
