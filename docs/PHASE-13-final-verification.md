@@ -1,6 +1,72 @@
 # Phase 13 — security verification and CI evidence
 
+## Completion summary — local implementation and CI COMPLETE
+
+**Phase 13 local security verification milestone: COMPLETE**, supported by the
+existing implementation, disposable PostgreSQL regressions, local macOS/Linux
+verification and successful three-job CI run
+[43608201898](https://github.com/kaviigfr/ProjectFlow/actions/runs/43608201898)
+for main commit `41d473c08f94e0ef686fce61c02107e5219780a7`.
+This completion records existing evidence; no tests or CI were rerun for it.
+**Hosted/production security verification: PENDING.** Local completion does not
+establish production security or deployment readiness.
+
+Workspace context supplied for this finalization: `projectflow-postgres-dev` is
+running on port 55432, no Spring Boot backend is running, and no datasource URL is
+set in the current terminal. These facts were not independently probed in this
+documentation-only pass. Container availability does not prove an active backend
+connection, role separation, deployed migrations or hosted tenant isolation.
+The datasource is environment-controlled and Flyway defaults to enabled; no backend
+startup, database connection, configuration change or migration was attempted.
+
+### Deployment security checklist — all PENDING
+
+- [ ] Verify the actual hosted database identity, V1–V7 migration state and
+      certificate-verified connection/pooler configuration.
+- [ ] Verify separate runtime/migration principals and secret custody, runtime
+      Flyway disabled, and runtime DDL, ownership and escalation restrictions.
+- [ ] Verify current browser-role ACLs, Data API exposure, Auth column visibility
+      and hosted cross-tenant authorization/RLS assumptions.
+- [ ] Verify real HTTPS application/CDN headers, redirects, static assets and HSTS.
+- [ ] Verify production invitation keys, rotation/restore evidence, worker settings
+      and receiver idempotency without inferring them from local fixtures.
+- [ ] Verify operational monitoring, erasure/retention, protected metrics and
+      repository protection requirements; retain separate moderate-advisory triage.
+
+The [hosted verification guide](PHASE-13-hosted-verification.md) is preserved for
+future deployment review. Its SQL and header commands remain **unexecuted/pending**;
+the previously recorded public JWKS discovery is limited evidence, not a hosted
+security approval. No production security claim or Phase 14 work is included.
+
 ## Current Phase 13 status — verified main CI
+
+**Latest focused read-only review (2026-11-14):** current main HEAD
+`41d473c08f94e0ef686fce61c02107e5219780a7` already passed all three jobs in
+[run 43608201898](https://github.com/kaviigfr/ProjectFlow/actions/runs/43608201898)
+(completed 15:08:04 UTC). No local suite or Actions run was repeated. The first-green
+milestone below remains valid historical evidence.
+
+| Final checklist | Status / remaining evidence |
+| --- | --- |
+| SEC-002 bounded authorized collections | **VERIFIED source/local/CI**; hosted foreign-tenant GET behavior pending |
+| SEC-003 encrypted transactional outbox | **VERIFIED source/local/CI**; hosted V7/ACLs, worker configuration, key/restore custody, receiver idempotency and monitoring pending |
+| SEC-004 lock ordering/concurrency | **VERIFIED source/local/CI**; no claim of a hosted concurrency exercise |
+| SEC-005 browser headers | **VERIFIED source/production-preview CI**; real HTTPS app/CDN headers and HSTS pending |
+| SEC-006 scanning | **VERIFIED existing remote CI**, pinned tools, Java package sentinels, severity/error gates and history scan; moderate advisories remain separate |
+| SEC-001 role separation/DDL denial | **VERIFIED disposable fixture only; HOSTED PENDING**. Flyway defaults ON with the datasource; dedicated runtime/migration deployment separation is not enforced by source |
+| Supabase Auth public key discovery | **VERIFIED read-only now**: HTTP 200, one ES256 public key; actual backend issuer/audience and least-privilege Auth reads pending |
+| Browser DB isolation / Data API | **PENDING fresh hosted evidence**: profile metadata probes returned 401, which proves neither grants nor schema exclusion; earlier evidence predates V7 |
+| Hosted access and endpoint discovery | Supabase management listing failed; no DB access profile or remote app origin available. GitHub has zero deployment records; local app origins are loopback. Headers/ACLs not claimed passed |
+
+See [exact pending human queries and header commands](PHASE-13-hosted-verification.md).
+This run fetched public JWKS and Data API metadata only; it read no application
+rows and changed no hosted state. Role/ACL/RLS, Auth visibility, default grants,
+secret-process separation and deployment checks must use actual operator evidence.
+Tenant isolation remains application-enforced: no tenant RLS is provisioned by
+V1–V7, and a trusted runtime DML principal spans tenants. No connection strings,
+keys, tokens or sensitive environment values are included. Hosted deployment
+clearance remains **PENDING**, independently of successful main CI.
+
 
 **Verification date: 2026-11-14 (UTC and Asia/Colombo). Overall CI conclusion:
 SUCCESS.** Authenticated read-only GitHub metadata and job logs independently
