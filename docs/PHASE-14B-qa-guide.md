@@ -1,6 +1,6 @@
 # Phase 14B / 14C — isolated Playwright QA
 
-**Current Phase 14C status: local teardown stabilized; managed Chromium and Linux remain unverified.** The automatic E2E gate stays disabled. An explicit, default-off manual Linux validation path is prepared. See the final stabilization evidence at the end; preceding results are preserved historical evidence, not current overall PASS claims.
+**Phase 14C finalization: Linux manual Chromium validation and the complete local core suite passed, including cleanup.** Automatic four-test smoke CI is now configured for main pushes and pull requests using the verified manual setup; its new event wiring has not yet run remotely. Optional manual diagnostics remain available. The macOS managed-browser limitation is nonblocking for Linux CI. The finalization section at the end supersedes earlier historical blocker/readiness statements, which are preserved as evidence.
 
 Verified 2026-11-15 (Asia/Colombo), source baseline `fdfe63e`. **Four scenarios passed twice locally using Playwright 1.58.2 and existing Chromium-based Google Chrome 157.0.8103.51 on macOS. Ready for review with the browser-installation/Linux limitations below.** No Phase 14C or CI integration is included. [Phase 14B.1 evidence](PHASE-14B1-auth-feasibility.md) and Phase 13 documents remain unchanged.
 
@@ -262,3 +262,76 @@ Targeted Python/Node syntax, TypeScript, ESLint and workflow YAML/semantic check
 Final inspection found **zero** processes referencing stabilization workspaces, private fixture directories, spike containers, networks or volumes. Developer PostgreSQL and all **nine** BossOwner containers remained running. The temporary Node 24 runtime was erased; incomplete task-owned browser extraction/lock entries were cleared while valid caches were preserved. A final cleanup warning would remain a blocker; the two post-fix integrated diagnostics reported none.
 
 The guarded implementation is suitable for a local review/commit with its disabled gate and explicit experimental manual path. This is **not overall Phase 14C/CI PASS**: pinned macOS Chromium, actual Linux execution, and a clean full core-harness run after the final teardown correction remain unverified. Production/hosted security limitations from the earlier sections remain pending. No staging, commit, push, merge, deployment or repository-setting change was performed.
+
+## Phase 14C finalization — 2026-11-15
+
+Baseline **`1b13e7a`**, clean working tree before these finalization edits. This section supersedes the earlier pending Linux/core-cleanup status. Phase 14C implementation and its requested local/manual verification are complete; production/hosted verification is not implied.
+
+### Verified Linux workflow #34
+
+[GitHub Actions workflow #34](https://github.com/kaviigfr/ProjectFlow/actions/runs/43693540550) completed **SUCCESS**, on commit **`1b13e7a5af754afd977139edff22f99733161388`**, triggered by `workflow_dispatch` on 2026-11-15. Read-only GitHub API run/job metadata was inspected in this session; no new workflow was triggered and no raw logs or secrets were retrieved.
+
+- **Manual Linux Chromium validation: SUCCESS**, 08:17:12–08:20:11 UTC, **2m 59s** for that job. Pinned Playwright-managed Chromium installation, backend artifact download, fixture prerequisites, isolated images, the four-test smoke step and ownership-fenced cleanup all succeeded.
+- **Backend tests, build and dependency scan: SUCCESS.** Artifact provenance recording and upload succeeded.
+- **Frontend tests, lint, types, build and dependency scan: SUCCESS.**
+- **Redacted Git history secret scan: SUCCESS.**
+- The old disabled automatic smoke job was skipped as expected in that historical run. Its skip is not counted as browser execution; the separate manual job supplies the Linux evidence.
+
+The Linux job used the pinned **Playwright 1.58.2** managed Chromium setup, Ubuntu 24.04, Node 24, Java 25 and the existing Python/Docker checks. This establishes successful Linux installation and smoke execution, unlike the still-documented macOS extraction/cache-lock issue. These remote checks were not rerun locally.
+
+### Final complete core execution: PASS
+
+Executed exactly once from `frontend/`:
+
+```sh
+npm run test:e2e:core -- --system-chrome --ownership-file /tmp/projectflow-14c-final-core-owner.json
+```
+
+The ownership path was fresh for this execution; use a different fresh path when reproducing. Local macOS execution explicitly selected existing Chrome, with Node **26.13.0**, Playwright **1.58.2**, locked Next **16.4.6**, React/React DOM **19.3.1**. This was not a managed-browser or Linux core-suite claim.
+
+| Core scenario | Result | Test time |
+| --- | --- | --- |
+| Organization switching and project persistence | PASS | 14.052s |
+| Task assignment and representative updates | PASS | 11.216s |
+| Sprint creation, planning, start and completion | PASS | 15.176s |
+
+Run **`262b6e5cff66`**: **3/3 PASS**, runner **exit 0**, overall **PASS**, total **69.698s**, **zero cleanup warnings**. No fix or retry was needed. All three cases ran together with separate synthetic accounts and real UI/backend persistence.
+
+The harness also verified real local ES256/JWKS/issuer/audience/subject/expiration compatibility, Spring identity and anonymous rejection, V1–V7, restricted runtime credentials, Auth/profile foreign-key persistence, OWNER memberships and a persisted completed task. The ownership manifest reported `completed: true`; the private fixture directory was erased.
+
+Final independent inspection found **zero** processes referencing this run's workspace and **zero** spike-labeled containers, volumes or networks. Developer PostgreSQL and all **nine BossOwner containers** remained running. Existing running container IDs were preserved. This closes the previously pending full core-harness cleanup result; earlier failed runs remain historical evidence rather than being relabeled.
+
+### Automatic smoke CI and optional diagnostics
+
+The duplicate disabled/manual E2E job definitions are consolidated into **one `e2e-smoke` job**. Its steps are identical to the successful manual job from baseline `1b13e7a` / run #34; only the job's name/event condition and corresponding backend artifact-production conditions changed.
+
+| Event | Smoke job and backend E2E artifact |
+| --- | --- |
+| Push to `main` | Enabled |
+| Pull request | Enabled |
+| `workflow_dispatch`, `validate_e2e: true` | Enabled as an optional diagnostic using the same setup |
+| Manual invocation with input false/omitted | Disabled |
+| Scheduled run | Disabled; existing scheduled quality/security jobs remain |
+| Push to another branch | Not triggered by this workflow; job condition also excludes it |
+
+The manual Boolean input remains **default false**. The existing workflow/Actions UI still provides the optional diagnostic; no separate infrastructure implementation is maintained. No branch protection or required-check repository setting was changed.
+
+The smoke job waits for **backend, frontend and secrets** to succeed. Backend provenance/upload now uses the same event condition as the consumer, so main pushes and PRs have the verified executable JAR and commit stamp available. Retention remains one day. E2E downloads the current workflow's artifact, checks commit/POM/backend compatibility and reuses built classes/libraries with **no Maven verification or compilation inside the E2E job**.
+
+The proven setup remains unchanged: managed Chromium with Linux prerequisites; isolated PostgreSQL 17 and official local Auth/Kong; runtime-generated credentials; ES256 security validation; separate migration/runtime roles; loopback bindings; one worker; zero retries; 15-minute job, bounded install/image/test operations; and `always()` ownership-fenced cleanup. Hard runner/host termination can still prevent an always-step from executing, as previously documented; the ownership manifest supports fenced recovery where available. Raw logs, traces, cookies, state and network captures are not uploaded.
+
+**Exactly four smoke scenarios run automatically.** The three core business tests remain opt-in through `test:e2e:core` and are outside the automatic browser gate. No new application authentication endpoint, mock happy-path response, authorization exception or hosted credential was introduced.
+
+### Focused checks and remaining limits
+
+YAML/semantic checks passed for all of the following:
+
+- The original frontend/secrets jobs and original backend test/build/scan steps are unchanged.
+- Unified E2E steps exactly match the successful baseline manual job; no duplicate E2E infrastructure job remains.
+- Eight event/input cases cover main/other pushes, PRs, manual true/false/omitted and scheduled execution. Artifact production uses the identical consumer condition.
+- Read-only permissions, all-three-job dependencies, bounded timeout, four-smoke command and `always()` cleanup are preserved.
+- `git diff --check` passed. Frontend and Python sources were unchanged, so additional TypeScript/ESLint/Python checks were unnecessary under the targeted verification limit.
+
+Only one local core E2E run occurred. No local smoke repeat, browser download, full Maven verification, all-frontend suite, production build or scan ran in this session. Existing workflow metadata was read; no manual Actions run was triggered. Only the workflow and this QA guide were edited. Nothing was staged, committed, pushed, merged or deployed.
+
+**Safe to commit these finalization changes.** The newly configured automatic event path still awaits its first natural push/PR execution; do not claim a new remote automatic run has passed. Managed Chromium on macOS remains a documented local limitation, not a Linux CI blocker. Core workflows were verified locally, not on Linux. Production HTTPS/Secure cookies, hosted headers/database privileges/role separation/tenant isolation, invitation/Auth RLS lookups and broader operational security remain subject to the hosted verification guide and are not certified by Phase 14C.
