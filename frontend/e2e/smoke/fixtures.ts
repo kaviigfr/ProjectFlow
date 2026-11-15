@@ -67,6 +67,10 @@ export async function workspace(page: Page, name: string) {
   await page.getByLabel('Full name', { exact: true }).fill('Synthetic Smoke Owner');
   await page.getByRole('button', { name: 'Create My Profile', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Create My Profile', exact: true })).toHaveCount(0);
+  return organization(page, name);
+}
+
+export async function organization(page: Page, name: string) {
   await page.getByLabel('Organization name', { exact: true }).fill(name);
   await expect(page.getByLabel('Workspace slug', { exact: true })).not.toBeEmpty();
   await page.getByRole('button', { name: 'Create Organization', exact: true }).click();

@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      validate_e2e:
+        description: 'Explicitly run experimental isolated Linux Chromium validation'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '23 5 * * 1'
 
@@ -57,6 +63,20 @@ jobs:
               raise SystemExit("Java dependency scan coverage is incomplete; refusing a false pass.")
           print("Java dependency scan coverage verified.")
           PY
+      - name: Record backend artifact provenance for manual E2E preflight
+        if: github.event_name == 'workflow_dispatch'
+        run: git rev-parse HEAD > backend/target/backend.commit
+      - name: Share verified backend build with E2E
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-backend
+          path: |
+            backend/target/*.jar
+            backend/target/backend.commit
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   frontend:
     name: Frontend tests, lint, types, build and dependency scan
@@ -107,3 +127,107 @@ jobs:
         run: >-
           "$RUNNER_TEMP/projectflow-tools/gitleaks" git .
           --log-opts=--all --redact=100 --no-banner --exit-code=1
+
+  e2e-smoke:
+    name: Chromium smoke (disabled pending pinned browser and Linux verification)
+    # Automatic gate stays off pending actual pinned-browser/Linux evidence.
+    # The separate experimental job below requires explicit manual invocation.
+    if: ${{ false }}
+    needs: [backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-backend
+          path: backend/target
+      - name: Verify isolated fixture prerequisites
+        run: |
+          python3 -c 'import sys; assert sys.version_info >= (3, 10)'
+          node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+          java -version
+          docker info > /dev/null
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install pinned Chromium and Linux prerequisites (bounded)
+        run: python3 scripts/e2e/install-chromium.py --with-deps
+      - name: Pull only the isolated fixture images
+        timeout-minutes: 3
+        run: |
+          docker pull postgres:17-alpine
+          docker pull public.ecr.aws/supabase/gotrue:v2.197.0
+          docker pull public.ecr.aws/supabase/kong:2.8.1
+      - name: Run exactly four Chromium smoke tests using the verified build
+        timeout-minutes: 8
+        run: >-
+          python3 scripts/e2e/auth-feasibility.py --run --smoke
+          --built-commit-file backend/target/backend.commit
+          --ownership-file "$RUNNER_TEMP/projectflow-e2e-owner.json"
+      - name: Remove only recorded E2E resources, including on cancellation
+        if: always()
+        run: python3 scripts/e2e/cleanup-owned.py "$RUNNER_TEMP/projectflow-e2e-owner.json"
+      # No raw logs, traces, profiles, state or network captures are uploaded.
+
+  e2e-linux-validation:
+    name: Manual Linux Chromium validation (experimental)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_e2e == true }}
+    needs: [backend, frontend, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-backend
+          path: backend/target
+      - name: Verify isolated fixture prerequisites
+        run: |
+          python3 -c 'import sys; assert sys.version_info >= (3, 10)'
+          node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+          java -version
+          docker info > /dev/null
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install pinned Chromium and Linux prerequisites (bounded)
+        run: python3 scripts/e2e/install-chromium.py --with-deps
+      - name: Pull only the isolated fixture images
+        timeout-minutes: 3
+        run: |
+          docker pull postgres:17-alpine
+          docker pull public.ecr.aws/supabase/gotrue:v2.197.0
+          docker pull public.ecr.aws/supabase/kong:2.8.1
+      - name: Run exactly four Chromium smoke tests using the verified build
+        timeout-minutes: 8
+        run: >-
+          python3 scripts/e2e/auth-feasibility.py --run --smoke
+          --built-commit-file backend/target/backend.commit
+          --ownership-file "$RUNNER_TEMP/projectflow-e2e-owner.json"
+      - name: Remove only recorded E2E resources, including on cancellation
+        if: always()
+        run: python3 scripts/e2e/cleanup-owned.py "$RUNNER_TEMP/projectflow-e2e-owner.json"
+      # Intentionally no upload of screenshots, raw logs, traces or auth state.

@@ -7,6 +7,8 @@ if (!file && !process.argv.includes('--list')) {
   throw new Error('Use npm run test:e2e; an owned local fixture is required.');
 }
 const runtime = file ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+const suite = runtime?.suite ?? process.env.PROJECTFLOW_E2E_SUITE ?? 'smoke';
+if (suite !== 'smoke' && suite !== 'core') throw new Error('Unknown E2E suite.');
 if (runtime) {
   for (const value of [runtime.site, runtime.backendOrigin]) {
     const url = new URL(value);
@@ -20,7 +22,8 @@ if (runtime) {
 }
 
 export default defineConfig({
-  testDir: './e2e/smoke',
+  testDir: './e2e',
+  testMatch: `${suite}/**/*.spec.ts`,
   fullyParallel: false,
   workers: 1,
   retries: 0,

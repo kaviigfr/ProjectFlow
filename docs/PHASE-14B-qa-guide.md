@@ -1,4 +1,6 @@
-# Phase 14B.2 — isolated Playwright smoke tests
+# Phase 14B / 14C — isolated Playwright QA
+
+**Current Phase 14C status: local teardown stabilized; managed Chromium and Linux remain unverified.** The automatic E2E gate stays disabled. An explicit, default-off manual Linux validation path is prepared. See the final stabilization evidence at the end; preceding results are preserved historical evidence, not current overall PASS claims.
 
 Verified 2026-11-15 (Asia/Colombo), source baseline `fdfe63e`. **Four scenarios passed twice locally using Playwright 1.58.2 and existing Chromium-based Google Chrome 157.0.8103.51 on macOS. Ready for review with the browser-installation/Linux limitations below.** No Phase 14C or CI integration is included. [Phase 14B.1 evidence](PHASE-14B1-auth-feasibility.md) and Phase 13 documents remain unchanged.
 
@@ -102,6 +104,161 @@ HTTP development cookies do not carry Secure; production HTTPS cookie/headers re
 
 ## Deferred CI recommendation
 
-After approval, use the existing workflow's Linux/Node toolchain, Java 25, Python and Docker; provision only the three required official images. Run `npm ci` then `npx playwright install --with-deps --only-shell chromium`, requiring success before tests. Reuse the backend job's matching-POM artifact for dependency libraries and offline compilation; do not rerun full Maven verification just for this harness. Execute `npm run test:e2e` with one worker and no production secrets. Allow roughly 1–3 minutes after prerequisites (local measurements above; Linux timing unverified), plus a bounded installation/startup budget.
+This was the Phase 14B.2 recommendation; the Phase 14C implementation/status below supersedes it. Use the existing workflow's Linux/Node toolchain, Java 25, Python and Docker; provision only the three required official images. Require successful pinned-browser installation before tests. Reuse the backend job's current-commit artifact without Maven verification inside E2E. Allow roughly 1–3 minutes after prerequisites (local measurements above; Linux timing unverified), plus a bounded installation/startup budget.
 
-Use always-run ownership-fenced cleanup on cancellation. Report sanitized outcomes and, if explicitly desired, masked synthetic failure PNGs only; never upload raw service logs, manifests, browser profiles, storage state, traces or request recordings. First verify pinned Chromium extraction and a fresh Linux smoke run. **No workflow was modified. Stop here pending approval for Phase 14C.**
+Use always-run ownership-fenced cleanup on cancellation. Report sanitized outcomes and, if explicitly desired, masked synthetic failure PNGs only; never upload raw service logs, manifests, browser profiles, storage state, traces or request recordings. Phase 14B.2 made no workflow changes; Phase 14C changes are recorded below.
+
+## Phase 14C execution evidence (2026-11-15, baseline `d2a1e6e`)
+
+### Pinned Chromium: BLOCKED; no CI substitution
+
+One bounded managed-browser attempt used a new explicit workspace cache, `frontend/.cache/ms-playwright`, instead of the default home cache. Playwright remains **1.58.2**, with Chromium headless shell **145.0.7632.6 / revision 1208**. The 95,530,994-byte official CDN archive downloaded completely and passed ZIP CRC validation. Observed SHA256: `8510b9b1575538aa6a092ed16d981738b2ebf52c5e41ea4c54a7ce16756cdcf5` (an observation, not an independently published checksum).
+
+Extraction again stopped after ABOUT/LICENSE files; the installer exited **1** with `Unable to update lock within the stale threshold`. Changing cache location did not solve it. A small two-entry compressed ZIP completed with the pinned extractor. A deterministic 2 MB compressed entry instead left only 1,965,480 bytes and never resolved the extraction promise on local Node **26.13.0**; the unguarded probe process exited 0 without its completion sentinel. This reproduces an extractor/stream completion problem locally, independently of a corrupt Chromium download. It does **not** prove that Node 26 alone is the cause or that Node 24 solves it.
+
+An isolated Node 24 comparison was attempted: official checksum metadata for `node-v24.22.3-darwin-arm64.tar.gz` was retrieved, but its one download timed out before checksum verification/execution. No downloaded runtime was executed and no global Node/dependency upgrade was made. No further browser download was attempted. Partial owned downloads/cache/runtime files were removed after recording evidence.
+
+`scripts/e2e/install-chromium.py` now first runs that guarded 2 MB ZIP preflight (8-second sentinel deadline / 10-second process timeout). Local validation correctly returned **1 before any browser download**. Actual installation is limited to 240 seconds with a 30-second connection timeout, only Chromium headless shell, an explicit cache and owned-process termination. A stale-lock/parent error also signals its owned extraction group. There is no system-browser fallback in this installer; CI rejects `--system-chrome` entirely.
+
+### Commands and results
+
+From `frontend/`, supported commands now are:
+
+```sh
+npm run test:e2e:install                    # guarded pinned install; currently fails locally
+npm run test:e2e                            # exactly four smoke tests; requires managed browser
+npm run test:e2e:core                       # exactly three core tests; requires managed browser
+npm run test:e2e -- --system-chrome         # explicit local-only alternative
+npm run test:e2e:core -- --system-chrome
+npm run test:e2e:core -- --system-chrome --scenario 05
+node node_modules/@playwright/test/cli.js test --list --reporter=list
+PROJECTFLOW_E2E_SUITE=core node node_modules/@playwright/test/cli.js test --list --reporter=list
+```
+
+Scenario filtering is allowed only for core tests; smoke cannot be filtered. The exact executed UI commands also supplied unique `--ownership-file /tmp/projectflow-phase14c-…-owner.json` paths for cleanup evidence. All execution used explicit existing system Chrome; no managed-browser or Linux test pass is claimed.
+
+| Execution | Results | Wall time |
+| --- | --- | --- |
+| Smoke, `f08316e93a54` | 4/4 PASS, runner exit 0; case times 2.909 / 4.749 / 4.991 / 10.339 seconds | 58.369s |
+| Initial core, `96345ac08b2a` | Switching failed at final reload; assignment PASS 11.997s; sprint PASS 16.061s; runner BLOCKED | 101.495s |
+| First targeted selector attempt, `1f02741b1267` | Zero tests; anchored grep incorrectly matched Playwright's full title. Fail-closed runner exit 1; no pass claimed | 23.411s |
+| Corrected switching-only, `12b6cbac4c3d` | Switching test PASS 13.790s; runner BLOCKED by cleanup warning | 39.966s |
+
+No entire E2E suite was repeated. Only the failed case was targeted after its fix; no passing smoke, assignment or sprint scenario was rerun. Three core scenarios have passing **case** evidence across these executions, but there is no clean overall core-harness PASS in this phase.
+
+### Added independent core workflows
+
+- **Organization switching/project persistence:** one fresh account creates Alpha/Beta organizations and a project in each using UI controls. Scoped project lists, route-selected workspace and both persisted projects are checked after reload. The initial test reloaded before the final client navigation completed. It now waits for the hydrated selector, updated navigation href, expected URL and rendered Beta project before reloading. No assertion was weakened.
+- **Task assignment/updates:** a separate owner creates a project/task, assigns the task to themselves through the member picker, edits title, description, priority and status, then verifies UI and API persistence after reload. This proves owner self-assignment, not multi-user delegation.
+- **Sprint lifecycle:** a third account creates a sprint with runtime dates, plans a task with three points, starts the sprint, finishes the task and completes the sprint. Reloaded UI, persisted progress snapshot and CREATED/STARTED/COMPLETED history are checked.
+
+Invitations/collaboration were not added: the narrow fixture still does not establish Auth RLS visibility for invitation/team lookups. No Auth policy, production route or application authorization change was introduced.
+
+### Cleanup and portability
+
+New `--ownership-file` records only a run ID, owned temporary path and completion status. Child processes inherit a run marker; credentials remain solely in the private fixture. Existing loopback bindings, role separation, V1–V7, real ES256 validation, resource labels and secret erasure are preserved. Core accounts are distinct from each other and from smoke accounts.
+
+`cleanup-owned.py` is the Linux CI fallback. It validates the exact run ID, temporary-directory marker and each Docker resource label, terminates only Linux `/proc` process groups bearing that run's marker, then removes only the recorded run's containers/networks/volume/private workspace. Missing/completed manifests are no-ops. The workflow invokes it with `always()`; it does not prune/reset Docker or target developer services. `/proc` is intentionally Linux-only; the primary harness remains POSIX Darwin/Linux.
+
+Smoke cleanup reported zero errors. Core attempts reported `owned-process-shutdown` even though secret directories were erased and existing container IDs were preserved. Inspection found no processes still referencing the failed workspaces. Review found an exit-versus-signal race: a group could disappear after the liveness check, causing an unhandled `ProcessLookupError`. Missing groups are now treated as stopped while permission/other failures stay visible; state polling also distinguishes exited zombies and allows bounded post-kill exit latency. A targeted real-process regression passed ten exited-group races plus termination of one live owned child. Historical cleanup exceptions were not typed, so this is a confirmed race fix, not proof of the exact historical exception. Future errors now record only their exception class.
+
+No additional E2E run followed that cleanup fix. Thus integrated core cleanup remains **pending revalidation**, not silently relabeled successful. Final resource inspection and the targeted process regression are separate evidence. Completed-manifest fallback no-op passed locally; active `/proc` fallback, cancellation/crash recovery and full Linux E2E execution remain unverified. SIGKILL/host failure cannot guarantee an always-step will execute; the ownership manifest supports later fenced recovery.
+
+### CI implementation: deliberately DISABLED
+
+`.github/workflows/security-ci.yml` preserves the existing backend/frontend/secrets gates. It adds a disabled `e2e-smoke` job (`if: ${{ false }}`), not a new required check. On future manual workflow events only, the successful backend job can upload its verified JAR plus current Git SHA, with one-day retention. SHA-pinned official artifact actions were checked through read-only release/tag metadata: upload v7.0.2 and download v8.0.2. No GitHub settings or branch protection changed, and no workflow run was triggered.
+
+The prepared job uses Ubuntu 24.04, Java 25, Node 24, locked npm dependencies, the guarded `--with-deps` managed Chromium installer, and only the three isolated fixture images. It downloads the same workflow's backend artifact. `--built-commit-file` requires the current Git SHA, a matching embedded POM and an unchanged tracked backend; it extracts trusted current-build classes/resources/libraries and **does not invoke Maven at all**. Local commands retain targeted offline compilation by default. CI artifact reuse has only static validation, not an executed CI pass.
+
+Only the four smoke tests are wired into CI; core tests remain opt-in and separate. The job has a 15-minute total limit, bounded install/image/test steps, one browser worker, zero retries and always-run fenced cleanup. There are no production/hosted secrets, auth-state reuse, trace/video/network uploads or raw-log artifacts. Generated browser/test artifacts are ignored by Git and ESLint.
+
+### Final checks and next actions
+
+Python/Node syntax, smoke/core discovery (4 and 3 tests), corrected one-case discovery, targeted TypeScript/ESLint, YAML syntax and `git diff --check` passed. A negative ZIP preflight and the focused process-cleanup regression passed their expected fail-closed/safe outcomes. Full actionlint/GitHub workflow execution was not available/performed. No full Maven/frontend suites, production builds, scans or manual CI runs occurred.
+
+**Not ready to enable CI or declare Phase 14C complete.** In order:
+
+1. Obtain/use the existing workflow's Node 24 runtime; require the guarded ZIP preflight to pass before another browser installation attempt. Resolve the pinned-browser extraction blocker without changing Auth/JWT security.
+2. Verify managed Chromium launch and one focused smoke run, then integrated core cleanup under the corrected signal handling. Do not repeatedly run passing suites.
+3. Once pinned installation works, change the disabled job to **manual-only**, preserve manual artifact production, and obtain an actual Linux run after authorization. Only later consider push/PR gating; no branch-protection change is included.
+
+Production HTTPS/Secure cookies, hosted headers/roles, comprehensive tenant isolation, invitations, expiry/refresh and production operational security remain unverified. Stop here; no commit, push, merge or deployment was performed.
+
+## Final stabilization — 2026-11-15
+
+This section supersedes the preceding readiness/cleanup status without rewriting earlier execution evidence. Existing uncommitted work was preserved. No application authentication, dependency version, hosted resource, developer database or repository setting changed.
+
+### Managed Chromium recovery and isolation
+
+Exactly one bounded recovery attempt was made, using a private **Node 24.22.3** runtime whose official archive SHA256 was verified against `nodejs.org/dist/latest-v24.x/SHASUMS256.txt`. No global runtime or application dependency was upgraded. The same pinned Playwright installer/cache was used; no system-browser substitution was made inside the installer.
+
+The 2 MB ZIP preflight **passed on Node 24**, unlike the previously recorded Node 26 result. Managed Chromium installation nevertheless failed after **5.87s**, before successful extraction/launch, with the same `Unable to update lock within the stale threshold` error. The archive was not repeatedly downloaded. No second recovery/install attempt followed.
+
+Targeted checks narrowed the remaining issue:
+
+- The filesystem had approximately **37 GiB free** and **384 million free inodes**; there was no evidence of capacity/inode exhaustion.
+- Requested/stat-observed directory modification timestamps matched under Python, Node 26 and Node 24.
+- The pinned lock library held and released standalone locks for 6.5 seconds under Node 24, both in temporary storage and a fresh workspace-cache directory, including after importing the browser registry. These probes did not download browsers.
+- Combined with the earlier valid Chromium ZIP CRC, successful Node 24 ZIP preflight, and failure during the real installer's cache-lock coordination, this isolates the remaining failure to the **local installer/cache-lock path**, rather than an application/Auth failure or an observed Chromium executable failure. The exact actor/reason changing the installer's expected lock metadata remains unresolved; standalone lock/cache checks do not reproduce it.
+
+**Managed Chromium remains BLOCKED on this macOS setup. No successful pinned-browser launch is claimed.** The working system-Chrome mode is preserved and was explicitly selected for local validation. Linux installation/launch remains pending; Node 24 alone is not claimed to resolve the complete installer problem.
+
+### Complete suites and cleanup investigation
+
+Exactly one complete smoke run and one complete core run were performed in this stabilization pass. Both used Node **24.22.3**, Playwright **1.58.2**, existing system Chrome, fresh synthetic users and disposable Auth/PostgreSQL infrastructure. All business assertions passed:
+
+| Run | Case results | Harness result / total time |
+| --- | --- | --- |
+| Smoke `c071dcfd0c0e` | 4/4 PASS: 2.758 / 5.213 / 4.843 / 9.859s | **PASS**, exit 0, cleanup errors 0, **56.430s** |
+| Core `ef451b3ed988` | 3/3 PASS: switching 13.779s, assignment 13.473s, sprint lifecycle 16.950s | **BLOCKED**, exit 1, one teardown `PermissionError`, **67.284s** |
+
+The core run is **not** relabeled an overall PASS. Its typed cleanup error enabled the next correction: `killpg(pid, 0)` can be denied during exited-group inspection, and a signal may race with group exit. Liveness now reads only `ps` group/state fields first. Missing/exited/zombie-only groups are stopped; an actual signal permission denial is ignored **only after an independent process-state check proves no living member remains**. Permission errors for living groups and process-inspection failures still block cleanup. No blanket `PermissionError` suppression was introduced.
+
+A focused regression verified ten real exited groups, safe handling of a simulated dead-group permission denial, and propagation of the same denial for a living group. The correction was then verified through the actual integrated harness, without repeating business tests:
+
+| Cleanup-only run | Result |
+| --- | --- |
+| Normal `d6b343606b44` | All services/browser plus a completed Playwright discovery child; **PASS**, exit 0, no cleanup errors, **23.538s** |
+| Controlled failure `60b3e369731f` | Intentional failure after the same setup/discovery; harness correctly returned **exit 1**, no cleanup errors, **22.352s**; verification wrapper PASS |
+
+Both cleanup-only checks used the normal ownership-fenced teardown, real disposable Docker resources, a real browser and actual child processes. They erased ephemeral secret directories, set the ownership manifest's `completed` flag and preserved existing running container IDs. The failure run recorded `Controlled cleanup verification failure`; it was not an ignored scanner/test/startup error. These checks prove teardown independently, **not a new full core-suite overall PASS**. No passing business suite was repeated after the teardown correction.
+
+`--check-cleanup` and `--check-failure-cleanup` are explicit harness-only diagnostics. They require a Playwright fixture, are mutually exclusive, perform discovery rather than business tests, and cannot bypass the default four-test smoke gate. The normal diagnostic's exit status is determined after `finally`, so a teardown failure still makes it nonzero.
+
+### Reproduction and exact validation paths
+
+Use a trusted Node 24 installation on PATH; the temporary recovery runtime used here is removed after this session. From `frontend/`, create fresh ownership paths before every invocation:
+
+```sh
+e2e_owner_dir=$(mktemp -d "${TMPDIR:-/tmp}/projectflow-validation.XXXXXX")
+npm run test:e2e -- --system-chrome --ownership-file "$e2e_owner_dir/smoke.json"
+npm run test:e2e:core -- --system-chrome --ownership-file "$e2e_owner_dir/core.json"
+npm run test:e2e -- --system-chrome --check-cleanup --ownership-file "$e2e_owner_dir/normal.json"
+npm run test:e2e -- --system-chrome --check-failure-cleanup --ownership-file "$e2e_owner_dir/failure.json"
+```
+
+The last command intentionally exits **1**: inspect the sanitized report for the exact controlled-failure reason, `controlledFailureInjected: true`, `cleanupDiscoveryOnly: true`, empty `cleanupErrors`, `existingContainersPreserved: true` and `ephemeralSecretFilesErased: true`; the ownership manifest must say `completed: true`. Arbitrary nonzero exits are not successful cleanup checks. Do not rerun these passing checks just to reproduce already recorded evidence.
+
+The actual executions used fresh `/tmp/projectflow-stabilization-{smoke,core,cleanup-normal,cleanup-failure}-owner.json` paths and an isolated, checksum-verified Node 24 PATH. No public/manual login endpoint or saved session state was used.
+
+### Safe Linux validation path
+
+The automatic `e2e-smoke` job remains `if: ${{ false }}`. Existing backend/frontend/secrets jobs and their gates are preserved. The existing workflow now accepts a Boolean `validate_e2e` input, **default false**. The new `e2e-linux-validation` job runs only when the event is `workflow_dispatch` **and** that input is explicitly true; it waits for all three existing jobs. This is experimental validation, not a required push/PR gate.
+
+Both E2E job definitions have identical steps. Ubuntu 24.04, Java 25, Node 24 and Python >=3.10/Docker availability are explicitly configured/checked. Installation requires the guarded Playwright-managed Chromium path and Linux dependencies; `--system-chrome` is forbidden in CI. The same manual workflow run's backend JAR and Git SHA are downloaded; matching commit/POM and clean-backend guards remain in place, with no Maven invocation inside E2E. Bounded timeouts, generated local credentials, exactly four smoke cases, no sensitive artifact uploads and always-run ownership-fenced cleanup remain unchanged.
+
+After review and after these changes are available on GitHub, an authorized human can use the Actions UI, select this workflow's reviewed ref and explicitly enable `validate_e2e`, or run:
+
+```sh
+gh workflow run security-ci.yml --ref <reviewed-ref> -f validate_e2e=true
+```
+
+**That command was not executed.** Actual Linux browser installation, artifact reuse, business execution and active `/proc` fallback remain unverified. Do not enable the automatic gate or change branch protection until that evidence exists. The prepared job fails closed on browser/fixture/coverage/cleanup errors.
+
+### Final local status and limits
+
+Targeted Python/Node syntax, TypeScript, ESLint and workflow YAML/semantic checks passed. Semantic checks confirmed that the original frontend/secrets jobs and original backend gate steps are unchanged, the automatic gate remains disabled, the manual input defaults false and both E2E step lists match. No full Maven verification, all-frontend suite, production build, scan or GitHub Actions run occurred.
+
+Final inspection found **zero** processes referencing stabilization workspaces, private fixture directories, spike containers, networks or volumes. Developer PostgreSQL and all **nine** BossOwner containers remained running. The temporary Node 24 runtime was erased; incomplete task-owned browser extraction/lock entries were cleared while valid caches were preserved. A final cleanup warning would remain a blocker; the two post-fix integrated diagnostics reported none.
+
+The guarded implementation is suitable for a local review/commit with its disabled gate and explicit experimental manual path. This is **not overall Phase 14C/CI PASS**: pinned macOS Chromium, actual Linux execution, and a clean full core-harness run after the final teardown correction remain unverified. Production/hosted security limitations from the earlier sections remain pending. No staging, commit, push, merge, deployment or repository-setting change was performed.

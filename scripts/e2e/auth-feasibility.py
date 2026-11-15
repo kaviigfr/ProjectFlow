@@ -26,14 +26,59 @@ class AuthStartupFailure(Exception):
     pass
 
 
+class CleanupCheckComplete(Exception):
+    pass
+
+
+def group_has_live_processes(pid):
+    # On Darwin, probing an already-exited group with killpg(0) may itself be
+    # denied. Read process state first; do not mistake denied probes for a live
+    # process. Actual signal permission errors for living groups still fail.
+    result = subprocess.run(["ps", "-eo", "pgid=,stat="], capture_output=True,
+                            text=True, check=True, timeout=10,
+                            env={"PATH": os.defpath, "LANG": "C"})
+    return any(len(fields) == 2 and fields[0] == str(pid) and not fields[1].startswith("Z")
+               for fields in (line.split() for line in result.stdout.splitlines()))
+
+
+def signal_group(pid, sig):
+    # A process can exit between a liveness check and the signal. Missing groups
+    # are already stopped; permission/other errors must still remain visible.
+    try:
+        os.killpg(pid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        if group_has_live_processes(pid):
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", help="Create and destroy ONLY new spike-owned local resources")
     parser.add_argument("--smoke", action="store_true", help="Run the four isolated Playwright scenarios instead of the feasibility browser probe")
+    parser.add_argument("--core", action="store_true", help="Run only the three independent core workflow scenarios")
+    parser.add_argument("--scenario", choices=["05", "06", "07"], help="Target one core scenario for a focused regression rerun")
+    parser.add_argument("--built-commit-file", type=Path, help="Reuse current-commit JAR classes in CI instead of compiling; requires matching Git SHA")
+    parser.add_argument("--ownership-file", type=Path, help="Private non-secret ownership manifest for CI always-run cleanup")
+    parser.add_argument("--check-failure-cleanup", action="store_true", help="Intentionally fail after the isolated browser and services start; runs no tests")
+    parser.add_argument("--check-cleanup", action="store_true", help="Check normal integrated cleanup using discovery only; runs no business tests")
     parser.add_argument("--system-chrome", action="store_true", help="Explicitly use an existing local Chrome/Chromium instead of the Playwright browser download")
     parser.add_argument("--dependency-jar", type=Path, default=ROOT / "backend/target/backend-0.0.1-SNAPSHOT.jar", help="Existing trusted backend artifact; only its matching-POM libraries are reused")
     parser.add_argument("--frontend-modules", type=Path, default=ROOT / "frontend/node_modules", help="Existing local dependency directory; no packages are installed by this runner")
     options = parser.parse_args()
+    if options.smoke and options.core:
+        parser.error("select either smoke or core")
+    if options.scenario and not options.core:
+        parser.error("scenario filtering is allowed only for core tests; smoke always runs exactly four")
+    if options.system_chrome and os.environ.get("CI"):
+        parser.error("system Chrome is forbidden in CI")
+    is_playwright = options.smoke or options.core
+    if (options.check_failure_cleanup or options.check_cleanup) and not is_playwright:
+        parser.error("cleanup checks require an isolated Playwright fixture")
+    if options.check_failure_cleanup and options.check_cleanup:
+        parser.error("select either normal or controlled-failure cleanup")
+    suite = "core" if options.core else "smoke"
     if not options.run:
         parser.error("explicit --run required")
     run_id = secrets.token_hex(6)
@@ -58,6 +103,24 @@ def main():
 
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
+
+    (directory / "owner.json").write_text(json.dumps({"runId": run_id}))
+    (directory / "owner.json").chmod(0o600)
+
+    def ownership(completed=False):
+        if options.ownership_file:
+            value = {"runId": run_id, "directory": str(directory), "completed": completed}
+            path = options.ownership_file
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(value))
+            temporary.chmod(0o600)
+            os.replace(temporary, path)
+
+    if options.ownership_file:
+        if options.ownership_file.exists():
+            shutil.rmtree(directory)
+            parser.error("ownership manifest already exists; refusing to overwrite")
+        ownership()
 
     def save(name, value):
         path = directory / name
@@ -125,9 +188,12 @@ def main():
         path = save(log_name, "")
         log = path.open("w")
         logs.append(log)
-        process = subprocess.Popen(args, env=child_env, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(args, env={**child_env, "PROJECTFLOW_E2E_RUN_ID": run_id}, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         processes.append(process)
         return process
+
+    def group_alive(pid):
+        return group_has_live_processes(pid)
 
     def docker_run(kind, environment, extra=()):
         env_file = save(kind + ".env", "\n".join(k + "=" + v for k, v in environment.items()) + "\n")
@@ -140,7 +206,7 @@ def main():
             execute(["docker", "network", "connect", network, name])
 
     def prepare_application():
-        if options.smoke:
+        if is_playwright:
             lock = json.loads((ROOT / "frontend/package-lock.json").read_text())["packages"]
             for package in ["next", "react", "react-dom", "@playwright/test"]:
                 installed = json.loads((options.frontend_modules / package / "package.json").read_text())["version"]
@@ -156,7 +222,7 @@ def main():
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
         frontend = directory / "repo/frontend"
-        if options.smoke:
+        if is_playwright:
             # Smoke files may be untracked during review. Explicitly copy only
             # this configuration and test tree, never environment/auth state.
             for source in [ROOT / "frontend/playwright.config.ts", *(ROOT / "frontend/e2e").rglob("*.ts"), ROOT / "frontend/e2e/browser.mjs"]:
@@ -167,12 +233,24 @@ def main():
         backend = directory / "repo/backend"
         libraries = directory / "libraries"
         libraries.mkdir(mode=0o700)
+        reuse_build = options.built_commit_file is not None
+        if reuse_build:
+            if options.built_commit_file.read_text().strip() != execute(["git", "rev-parse", "HEAD"], cwd=ROOT):
+                raise RuntimeError("Backend artifact commit mismatch")
+            execute(["git", "diff", "--exit-code", "HEAD", "--", "backend"], cwd=ROOT)
         # Reuse libraries from the existing Phase 13 artifact, not an old app
         # binary. Compile current sources below; never package or run Maven tests.
         with zipfile.ZipFile(options.dependency_jar) as archive:
             if archive.read("META-INF/maven/com.projectflow/backend/pom.xml") != (ROOT / "backend/pom.xml").read_bytes():
                 raise RuntimeError("Dependency artifact does not match current POM")
             for name in archive.namelist():
+                if reuse_build and name.startswith("BOOT-INF/classes/") and not name.endswith("/"):
+                    relative = Path(name.removeprefix("BOOT-INF/classes/"))
+                    if relative.is_absolute() or ".." in relative.parts:
+                        raise RuntimeError("Unsafe application archive path")
+                    destination = backend / "target/classes" / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(archive.read(name))
                 if name.startswith("BOOT-INF/lib/") and name.endswith(".jar"):
                     filename = name.removeprefix("BOOT-INF/lib/")
                     if "/" in filename or ".." in filename:
@@ -180,16 +258,19 @@ def main():
                     destination = libraries / filename
                     destination.write_bytes(archive.read(name))
                     destination.chmod(0o600)
-        path_log = save("compile.log", "")
-        with path_log.open("w") as output:
-            p = subprocess.run(["./mvnw", "-o", "-q", "-DskipTests", "compile"], cwd=backend, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=180)
-            if p.returncode:
-                raise RuntimeError("Targeted offline compile failed")
+        if not reuse_build:
+            path_log = save("compile.log", "")
+            with path_log.open("w") as output:
+                p = subprocess.run(["./mvnw", "-o", "-q", "-DskipTests", "compile"], cwd=backend, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=180)
+                if p.returncode:
+                    raise RuntimeError("Targeted offline compile failed")
+        report["checks"]["currentCommitBuildReused"] = reuse_build
         cp = str(backend / "target/classes") + os.pathsep + str(libraries / "*")
         return frontend, backend, cp
 
     try:
         baseline = set(execute(["docker", "ps", "-q", "--no-trunc"]).splitlines())
+        report["nodeVersion"] = execute(["node", "--version"])
         image_ids = {k: execute(["docker", "image", "inspect", v, "--format", "{{.Id}}"] ) for k, v in IMAGES.items()}
         stage = "targeted-application-compile"
         frontend, backend, cp = prepare_application()
@@ -311,10 +392,10 @@ def main():
         next_env = {**env, "NEXT_PUBLIC_SITE_URL": site, "NEXT_PUBLIC_API_URL": backend_origin, "NEXT_PUBLIC_SUPABASE_URL": gateway, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": keys["anon"]}
         launch(["node", str(frontend / "node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", str(frontend_port)], next_env, frontend, "next.log")
         poll(lambda: request(site + "/login")[0] == 200, 90)
-        if options.smoke:
-            stage = "playwright-smoke"
+        if is_playwright:
+            stage = "playwright-" + suite
             accounts = {}
-            for scenario in ["02", "03", "04"]:
+            for scenario in (["05", "06", "07"] if options.core else ["02", "03", "04"]):
                 account = {"email": "smoke-" + scenario + "-" + run_id + "@example.test", "password": secrets.token_urlsafe(28)}
                 status, created = request(issuer + "/admin/users", "POST", {**account, "email_confirm": True}, {"apikey": keys["admin"], "Authorization": "Bearer " + keys["admin"]})
                 if status not in [200, 201] or not created.get("id"):
@@ -328,26 +409,40 @@ def main():
                     raise RuntimeError("Requested system Chrome is unavailable")
             browser_launch = save("browser-launch.json", json.dumps({"runId": run_id, "directory": str(directory), "executablePath": executable}))
             report["browserSource"] = "existing-system-chrome" if executable else "playwright-pinned-chromium"
-            launch(["node", str(frontend / "e2e/browser.mjs"), str(browser_launch)], {**env, "TMPDIR": str(directory)}, frontend, "browser-server.log")
+            launch(["node", str(frontend / "e2e/browser.mjs"), str(browser_launch)], {**env, "TMPDIR": str(directory), "PLAYWRIGHT_BROWSERS_PATH": str(ROOT / "frontend/.cache/ms-playwright")}, frontend, "browser-server.log")
             endpoint_file = directory / "browser-endpoint.json"
             poll(lambda: endpoint_file.is_file(), 30)
             endpoint = json.loads(endpoint_file.read_text())["endpoint"]
-            manifest = save("smoke.json", json.dumps({"runId": run_id, "site": site, "backendOrigin": backend_origin, "browserEndpoint": endpoint, "accounts": accounts, "outputDir": str(directory / "playwright-output")}))
+            manifest = save("smoke.json", json.dumps({"runId": run_id, "suite": suite, "site": site, "backendOrigin": backend_origin, "browserEndpoint": endpoint, "accounts": accounts, "outputDir": str(directory / "playwright-output")}))
             smoke_env = {**env, "PROJECTFLOW_E2E_CONFIG": str(manifest), "PROJECTFLOW_E2E_RESULT": str(directory / "smoke-result.json")}
-            tests = launch(["node", str(frontend / "node_modules/@playwright/test/cli.js"), "test"], smoke_env, frontend, "smoke.log")
+            test_command = ["node", str(frontend / "node_modules/@playwright/test/cli.js"), "test"]
+            if options.check_cleanup or options.check_failure_cleanup:
+                test_command.append("--list")
+            if options.scenario:
+                test_command += ["--grep", {"05": "05 Organization switching and projects", "06": "06 Task assignment and updates", "07": "07 Sprint lifecycle"}[options.scenario]]
+            tests = launch(test_command, smoke_env, frontend, "smoke.log")
             if tests.wait(timeout=480) != 0:
                 raise RuntimeError("Playwright smoke scenarios failed")
-            report["smoke"] = json.loads((directory / "smoke-result.json").read_text())
-            if report["smoke"]["status"] != "passed" or len(report["smoke"]["tests"]) != 4 or any(t["status"] != "passed" for t in report["smoke"]["tests"]):
-                raise RuntimeError("Exactly four successful smoke scenarios required")
-            if sql("SELECT count(*) FROM projectflow.app_users a JOIN auth.users u ON u.id=a.id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test';", scalar=True) != "2":
+            if options.check_cleanup or options.check_failure_cleanup:
+                report["checks"]["cleanupDiscoveryOnly"] = True
+                if options.check_failure_cleanup:
+                    report["checks"]["controlledFailureInjected"] = True
+                    raise RuntimeError("Controlled cleanup verification failure")
+                raise CleanupCheckComplete()
+            report[suite] = json.loads((directory / "smoke-result.json").read_text())
+            expected = 1 if options.scenario else 3 if options.core else 4
+            if report[suite]["status"] != "passed" or len(report[suite]["tests"]) != expected or any(t["status"] != "passed" for t in report[suite]["tests"]):
+                raise RuntimeError("Successful execution of the selected suite required")
+            if sql("SELECT count(*) FROM projectflow.app_users a JOIN auth.users u ON u.id=a.id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test';", scalar=True) != str(1 if options.scenario else 3 if options.core else 2):
                 raise RuntimeError("Smoke profile foreign-key persistence mismatch")
             report["checks"]["smokeProfilesPersistedWithAuthForeignKey"] = True
-            if sql("SELECT count(*) FROM projectflow.organization_memberships m JOIN auth.users u ON u.id=m.user_id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test' AND m.role='OWNER';", scalar=True) != "2":
+            if sql("SELECT count(*) FROM projectflow.organization_memberships m JOIN auth.users u ON u.id=m.user_id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test' AND m.role='OWNER';", scalar=True) != str((2 if options.scenario == "05" else 1) if options.scenario else 4 if options.core else 2):
                 raise RuntimeError("Persisted OWNER membership mismatch")
-            if sql("SELECT count(*) FROM projectflow.tasks t JOIN auth.users u ON u.id=t.created_by WHERE u.email='smoke-04-" + run_id + "@example.test' AND t.status='DONE';", scalar=True) != "1":
+            if sql("SELECT count(*) FROM projectflow.tasks t JOIN auth.users u ON u.id=t.created_by WHERE u.email='smoke-" + ("07" if options.core else "04") + "-" + run_id + "@example.test' AND t.status='DONE';", scalar=True) != ("0" if options.scenario in ["05", "06"] else "1"):
                 raise RuntimeError("Persisted completed task mismatch")
-            report["checks"].update(ownerMembershipsPersisted=True, completedTaskPersisted=True)
+            report["checks"]["ownerMembershipsPersisted"] = True
+            if not options.scenario or options.scenario == "07":
+                report["checks"]["completedTaskPersisted"] = True
         else:
             chrome = next((p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"] if Path(p).is_file()), None)
             if not chrome:
@@ -361,12 +456,14 @@ def main():
         report["localDependencies"] = {n: json.loads((options.frontend_modules / n / "package.json").read_text())["version"] for n in ["next", "react", "react-dom"]}
         report["images"] = IMAGES
         report["verdict"] = "PASS"
+    except CleanupCheckComplete:
+        report["verdict"] = "PASS"
     except Exception as error:
         report.update(verdict="BLOCKED", failedStage=stage, errorType=type(error).__name__)
         if type(error) is RuntimeError:
             report["failureReason"] = str(error)  # All runner RuntimeErrors use fixed messages.
-        if options.smoke and (directory / "smoke-result.json").exists():
-            report["smoke"] = json.loads((directory / "smoke-result.json").read_text())
+        if is_playwright and not (options.check_cleanup or options.check_failure_cleanup) and (directory / "smoke-result.json").exists():
+            report[suite] = json.loads((directory / "smoke-result.json").read_text())
         # Fixed diagnostic categories only; never publish raw service/process logs.
         diagnostics = "\n".join(p.read_text(errors="replace") for p in directory.glob("*.log"))
         for name in containers:
@@ -439,12 +536,12 @@ def main():
             title = re.sub(r'"[^"]*"|\x27[^\x27]*\x27', '[quoted value]', title)
             title = re.sub(r'[A-Za-z0-9_-]{24,}', '[opaque value]', title)
             scrubbed.append(title[:300])
-        if not options.smoke:
+        if not is_playwright:
             report["sanitizedFrameworkErrors"] = scrubbed
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        if options.smoke:
+        if is_playwright:
             # Export only masked synthetic screenshots, never raw test output,
             # error-context snapshots, traces, network recordings or auth state.
             try:
@@ -469,23 +566,19 @@ def main():
                     raise RuntimeError("Browser ownership mismatch")
                 pid = owned["pid"]
                 try:
-                    os.killpg(pid, signal.SIGTERM)
+                    signal_group(pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
-                    try:
-                        os.killpg(pid, 0)
-                    except ProcessLookupError:
+                    if not group_alive(pid):
                         break
                     time.sleep(0.1)
                 else:
-                    os.killpg(pid, signal.SIGKILL)
+                    signal_group(pid, signal.SIGKILL)
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline:
-                        try:
-                            os.killpg(pid, 0)
-                        except ProcessLookupError:
+                        if not group_alive(pid):
                             break
                         time.sleep(0.1)
                     else:
@@ -494,31 +587,29 @@ def main():
                 report["cleanupErrors"].append("owned-browser-shutdown")
         for process in reversed(processes):
             try:
-                try:
-                    os.killpg(process.pid, 0)
-                except ProcessLookupError:
+                if not group_alive(process.pid):
                     process.wait(timeout=1)
                     continue
-                os.killpg(process.pid, signal.SIGTERM)
+                signal_group(process.pid, signal.SIGTERM)
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
                     process.poll()  # Reap the group leader before probing its group.
-                    try:
-                        os.killpg(process.pid, 0)
-                    except ProcessLookupError:
+                    if not group_alive(process.pid):
                         break
                     time.sleep(0.1)
                 else:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    signal_group(process.pid, signal.SIGKILL)
                 process.wait(timeout=5)
-                try:
-                    os.killpg(process.pid, 0)
-                except ProcessLookupError:
-                    pass
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if not group_alive(process.pid):
+                        break
+                    time.sleep(0.1)
                 else:
                     raise RuntimeError("Owned process group remained")
-            except Exception:
+            except Exception as cleanup_error:
                 report["cleanupErrors"].append("owned-process-shutdown")
+                report.setdefault("processCleanupFailureTypes", []).append(type(cleanup_error).__name__)
         for handle in logs:
             handle.close()
         for name in reversed(containers):
@@ -554,6 +645,7 @@ def main():
             report["verdict"] = "BLOCKED"
         report["ephemeralSecretFilesErased"] = not directory.exists()
         report["totalDurationMs"] = round((time.monotonic() - started) * 1000)
+        ownership(completed=not report["cleanupErrors"] and report["ephemeralSecretFilesErased"])
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         report_path.chmod(0o600)
         print(json.dumps(report, indent=2))

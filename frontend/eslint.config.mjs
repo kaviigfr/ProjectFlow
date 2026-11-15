@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated browser binaries and secret-sensitive test output are not source.
+    ".cache/ms-playwright/**",
+    "test-results/**",
+    "playwright-report/**",
+    "blob-report/**",
+    "playwright/.auth/**",
   ]),
 ]);
 
