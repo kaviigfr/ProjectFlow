@@ -1,0 +1,14 @@
+*
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/**
+!src/
+!src/**
+!deploy/
+!deploy/**
+# Defense in depth if development files appear under allowed directories.
+**/.env*
+**/*.pem
+**/*.key
+**/*.log

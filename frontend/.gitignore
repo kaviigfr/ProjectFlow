@@ -47,3 +47,4 @@ next-env.d.ts
 
 # Safe configuration template
 !.env.local.example
+!.env.production.example
