@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:e2e": "python3 ../scripts/e2e/auth-feasibility.py --run --smoke",
     "test:e2e:core": "python3 ../scripts/e2e/auth-feasibility.py --run --core",
+    "test:e2e:expanded": "python3 ../scripts/e2e/auth-feasibility.py --run --expanded",
     "test:e2e:install": "python3 ../scripts/e2e/install-chromium.py"
   },
   "dependencies": {

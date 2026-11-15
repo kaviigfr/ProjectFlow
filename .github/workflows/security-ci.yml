@@ -11,6 +11,12 @@ on:
         type: boolean
         required: false
         default: false
+      e2e_suite:
+        description: 'Manual diagnostic suite; pushes and PRs always run smoke'
+        type: choice
+        required: false
+        default: smoke
+        options: [smoke, expanded]
   schedule:
     - cron: '23 5 * * 1'
 
@@ -131,7 +137,7 @@ jobs:
           --log-opts=--all --redact=100 --no-banner --exit-code=1
 
   e2e-smoke:
-    name: Chromium smoke (isolated)
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e_suite == 'expanded' && 'Expanded Chromium QA (manual)' || 'Chromium smoke (isolated)' }}
     # One verified setup for main/PR gates and explicitly requested diagnostics.
     if: >-
       ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.validate_e2e == true) }}
@@ -140,6 +146,7 @@ jobs:
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      PROJECTFLOW_E2E_SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e_suite == 'expanded' && 'expanded' || 'smoke' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,12 +179,17 @@ jobs:
           docker pull postgres:17-alpine
           docker pull public.ecr.aws/supabase/gotrue:v2.197.0
           docker pull public.ecr.aws/supabase/kong:2.8.1
-      - name: Run exactly four Chromium smoke tests using the verified build
+      - name: Run isolated suite (automatic smoke; expanded opt-in)
         timeout-minutes: 8
-        run: >-
-          python3 scripts/e2e/auth-feasibility.py --run --smoke
-          --built-commit-file backend/target/backend.commit
-          --ownership-file "$RUNNER_TEMP/projectflow-e2e-owner.json"
+        run: |
+          case "$PROJECTFLOW_E2E_SUITE" in
+            smoke) suite_flag=--smoke ;;
+            expanded) suite_flag=--expanded ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/e2e/auth-feasibility.py --run "$suite_flag" \
+            --built-commit-file backend/target/backend.commit \
+            --ownership-file "$RUNNER_TEMP/projectflow-e2e-owner.json"
       - name: Remove only recorded E2E resources, including on cancellation
         if: always()
         run: python3 scripts/e2e/cleanup-owned.py "$RUNNER_TEMP/projectflow-e2e-owner.json"

@@ -8,7 +8,7 @@ if (!file && !process.argv.includes('--list')) {
 }
 const runtime = file ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
 const suite = runtime?.suite ?? process.env.PROJECTFLOW_E2E_SUITE ?? 'smoke';
-if (suite !== 'smoke' && suite !== 'core') throw new Error('Unknown E2E suite.');
+if (!['smoke', 'core', 'expanded'].includes(suite)) throw new Error('Unknown E2E suite.');
 if (runtime) {
   for (const value of [runtime.site, runtime.backendOrigin]) {
     const url = new URL(value);

@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts/e2e/auth-feasibility.mjs"
@@ -58,7 +59,9 @@ def main():
     parser.add_argument("--run", action="store_true", help="Create and destroy ONLY new spike-owned local resources")
     parser.add_argument("--smoke", action="store_true", help="Run the four isolated Playwright scenarios instead of the feasibility browser probe")
     parser.add_argument("--core", action="store_true", help="Run only the three independent core workflow scenarios")
-    parser.add_argument("--scenario", choices=["05", "06", "07"], help="Target one core scenario for a focused regression rerun")
+    parser.add_argument("--expanded", action="store_true", help="Run only the five isolated authorization/collaboration scenarios")
+    scenario_names = {"05": "05 Organization switching and projects", "06": "06 Task assignment and updates", "07": "07 Sprint lifecycle", "08": "08 Membership and invitation permissions", "09": "09 Cross-organization project and task isolation", "10": "10 Comments and notification isolation", "11": "11 Sprint permissions and unfinished completion", "12": "12 Lost session denies protected reads and writes"}
+    parser.add_argument("--scenario", choices=list(scenario_names), help="Target one core/expanded scenario for a focused regression rerun")
     parser.add_argument("--built-commit-file", type=Path, help="Reuse current-commit JAR classes in CI instead of compiling; requires matching Git SHA")
     parser.add_argument("--ownership-file", type=Path, help="Private non-secret ownership manifest for CI always-run cleanup")
     parser.add_argument("--check-failure-cleanup", action="store_true", help="Intentionally fail after the isolated browser and services start; runs no tests")
@@ -67,18 +70,18 @@ def main():
     parser.add_argument("--dependency-jar", type=Path, default=ROOT / "backend/target/backend-0.0.1-SNAPSHOT.jar", help="Existing trusted backend artifact; only its matching-POM libraries are reused")
     parser.add_argument("--frontend-modules", type=Path, default=ROOT / "frontend/node_modules", help="Existing local dependency directory; no packages are installed by this runner")
     options = parser.parse_args()
-    if options.smoke and options.core:
-        parser.error("select either smoke or core")
-    if options.scenario and not options.core:
-        parser.error("scenario filtering is allowed only for core tests; smoke always runs exactly four")
+    if sum([options.smoke, options.core, options.expanded]) > 1:
+        parser.error("select one E2E suite")
+    if options.scenario and not ((options.core and options.scenario in ["05", "06", "07"]) or (options.expanded and options.scenario in ["08", "09", "10", "11", "12"])):
+        parser.error("scenario must belong to the selected non-smoke suite; smoke always runs exactly four")
     if options.system_chrome and os.environ.get("CI"):
         parser.error("system Chrome is forbidden in CI")
-    is_playwright = options.smoke or options.core
+    is_playwright = options.smoke or options.core or options.expanded
     if (options.check_failure_cleanup or options.check_cleanup) and not is_playwright:
         parser.error("cleanup checks require an isolated Playwright fixture")
     if options.check_failure_cleanup and options.check_cleanup:
         parser.error("select either normal or controlled-failure cleanup")
-    suite = "core" if options.core else "smoke"
+    suite = "expanded" if options.expanded else "core" if options.core else "smoke"
     if not options.run:
         parser.error("explicit --run required")
     run_id = secrets.token_hex(6)
@@ -395,13 +398,28 @@ def main():
         if is_playwright:
             stage = "playwright-" + suite
             accounts = {}
-            for scenario in (["05", "06", "07"] if options.core else ["02", "03", "04"]):
+            scenarios = (["08", "09", "10", "11", "12"] if options.expanded else ["05", "06", "07"] if options.core else ["02", "03", "04"])
+            account_keys = [key for scenario in scenarios for key in ([scenario, scenario + "-member", scenario + "-outsider"] if options.expanded else [scenario])]
+            for scenario in account_keys:
                 account = {"email": "smoke-" + scenario + "-" + run_id + "@example.test", "password": secrets.token_urlsafe(28)}
                 status, created = request(issuer + "/admin/users", "POST", {**account, "email_confirm": True}, {"apikey": keys["admin"], "Authorization": "Bearer " + keys["admin"]})
                 if status not in [200, 201] or not created.get("id"):
                     raise RuntimeError("Synthetic smoke account creation failed")
-                account["userId"] = created["id"]
+                account["userId"] = str(uuid.UUID(created["id"]))
                 accounts[scenario] = account
+            expanded_fixtures = {}
+            if options.expanded:
+                # Preconditions only, in this run's labeled disposable database.
+                # No Auth RLS changes, invitation bypass endpoint or runtime grants.
+                for scenario in scenarios:
+                    org, foreign_org = str(uuid.uuid4()), str(uuid.uuid4())
+                    owner, member, outsider = [accounts[key] for key in [scenario, scenario + "-member", scenario + "-outsider"]]
+                    for role, account in [("Owner", owner), ("Member", member), ("Outsider", outsider)]:
+                        sql("INSERT INTO projectflow.app_users(id,full_name) VALUES ('" + account["userId"] + "','Expanded " + scenario + " " + role + "');")
+                    sql("INSERT INTO projectflow.organizations(id,name,slug,created_by) VALUES ('" + org + "','Expanded " + scenario + " A','expanded-" + scenario + "-a','" + owner["userId"] + "'),('" + foreign_org + "','Expanded " + scenario + " B','expanded-" + scenario + "-b','" + outsider["userId"] + "');" +
+                        "INSERT INTO projectflow.organization_memberships(organization_id,user_id,role) VALUES ('" + org + "','" + owner["userId"] + "','OWNER'),('" + org + "','" + member["userId"] + "','MEMBER'),('" + foreign_org + "','" + outsider["userId"] + "','OWNER');")
+                    expanded_fixtures[scenario] = {"organizationId": org, "foreignOrganizationId": foreign_org, "owner": owner, "member": member, "outsider": outsider}
+                report["checks"]["expandedPreconditionsOwnedDatabaseOnly"] = True
             executable = None
             if options.system_chrome:
                 executable = next((p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"] if Path(p).is_file()), None)
@@ -413,13 +431,13 @@ def main():
             endpoint_file = directory / "browser-endpoint.json"
             poll(lambda: endpoint_file.is_file(), 30)
             endpoint = json.loads(endpoint_file.read_text())["endpoint"]
-            manifest = save("smoke.json", json.dumps({"runId": run_id, "suite": suite, "site": site, "backendOrigin": backend_origin, "browserEndpoint": endpoint, "accounts": accounts, "outputDir": str(directory / "playwright-output")}))
+            manifest = save("smoke.json", json.dumps({"runId": run_id, "suite": suite, "site": site, "backendOrigin": backend_origin, "browserEndpoint": endpoint, "accounts": accounts, "expandedFixtures": expanded_fixtures, "outputDir": str(directory / "playwright-output")}))
             smoke_env = {**env, "PROJECTFLOW_E2E_CONFIG": str(manifest), "PROJECTFLOW_E2E_RESULT": str(directory / "smoke-result.json")}
             test_command = ["node", str(frontend / "node_modules/@playwright/test/cli.js"), "test"]
             if options.check_cleanup or options.check_failure_cleanup:
                 test_command.append("--list")
             if options.scenario:
-                test_command += ["--grep", {"05": "05 Organization switching and projects", "06": "06 Task assignment and updates", "07": "07 Sprint lifecycle"}[options.scenario]]
+                test_command += ["--grep", scenario_names[options.scenario]]
             tests = launch(test_command, smoke_env, frontend, "smoke.log")
             if tests.wait(timeout=480) != 0:
                 raise RuntimeError("Playwright smoke scenarios failed")
@@ -430,19 +448,24 @@ def main():
                     raise RuntimeError("Controlled cleanup verification failure")
                 raise CleanupCheckComplete()
             report[suite] = json.loads((directory / "smoke-result.json").read_text())
-            expected = 1 if options.scenario else 3 if options.core else 4
+            expected = 1 if options.scenario else 5 if options.expanded else 3 if options.core else 4
             if report[suite]["status"] != "passed" or len(report[suite]["tests"]) != expected or any(t["status"] != "passed" for t in report[suite]["tests"]):
                 raise RuntimeError("Successful execution of the selected suite required")
-            if sql("SELECT count(*) FROM projectflow.app_users a JOIN auth.users u ON u.id=a.id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test';", scalar=True) != str(1 if options.scenario else 3 if options.core else 2):
-                raise RuntimeError("Smoke profile foreign-key persistence mismatch")
-            report["checks"]["smokeProfilesPersistedWithAuthForeignKey"] = True
-            if sql("SELECT count(*) FROM projectflow.organization_memberships m JOIN auth.users u ON u.id=m.user_id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test' AND m.role='OWNER';", scalar=True) != str((2 if options.scenario == "05" else 1) if options.scenario else 4 if options.core else 2):
-                raise RuntimeError("Persisted OWNER membership mismatch")
-            if sql("SELECT count(*) FROM projectflow.tasks t JOIN auth.users u ON u.id=t.created_by WHERE u.email='smoke-" + ("07" if options.core else "04") + "-" + run_id + "@example.test' AND t.status='DONE';", scalar=True) != ("0" if options.scenario in ["05", "06"] else "1"):
-                raise RuntimeError("Persisted completed task mismatch")
-            report["checks"]["ownerMembershipsPersisted"] = True
-            if not options.scenario or options.scenario == "07":
-                report["checks"]["completedTaskPersisted"] = True
+            if options.expanded:
+                if sql("SELECT count(*) FROM projectflow.app_users a JOIN auth.users u ON u.id=a.id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test';", scalar=True) != "15":
+                    raise RuntimeError("Expanded fixture Auth/profile identity mismatch")
+                report["checks"]["expandedProfilesPersistedWithAuthForeignKey"] = True
+            else:
+                if sql("SELECT count(*) FROM projectflow.app_users a JOIN auth.users u ON u.id=a.id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test';", scalar=True) != str(1 if options.scenario else 3 if options.core else 2):
+                    raise RuntimeError("Smoke profile foreign-key persistence mismatch")
+                report["checks"]["smokeProfilesPersistedWithAuthForeignKey"] = True
+                if sql("SELECT count(*) FROM projectflow.organization_memberships m JOIN auth.users u ON u.id=m.user_id WHERE u.email LIKE 'smoke-%-" + run_id + "@example.test' AND m.role='OWNER';", scalar=True) != str((2 if options.scenario == "05" else 1) if options.scenario else 4 if options.core else 2):
+                    raise RuntimeError("Persisted OWNER membership mismatch")
+                if sql("SELECT count(*) FROM projectflow.tasks t JOIN auth.users u ON u.id=t.created_by WHERE u.email='smoke-" + ("07" if options.core else "04") + "-" + run_id + "@example.test' AND t.status='DONE';", scalar=True) != ("0" if options.scenario in ["05", "06"] else "1"):
+                    raise RuntimeError("Persisted completed task mismatch")
+                report["checks"]["ownerMembershipsPersisted"] = True
+                if not options.scenario or options.scenario == "07":
+                    report["checks"]["completedTaskPersisted"] = True
         else:
             chrome = next((p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"] if Path(p).is_file()), None)
             if not chrome:

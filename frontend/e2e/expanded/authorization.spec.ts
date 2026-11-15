@@ -1,0 +1,168 @@
+import { test, expect, login } from './fixtures';
+import { go, call, read, clickHydrated, selectHydrated, createWork, newSprint } from './helpers';
+
+test('08 Membership and invitation permissions', async ({ page, scenario, actorPage }) => {
+  await login(page, scenario.owner);
+  await go(page, scenario.organizationId, 'team');
+  const member = await actorPage(scenario.member);
+  await go(member, scenario.organizationId, 'team');
+  await expect(member.getByRole('button', { name: 'Create invitation', exact: true })).toHaveCount(0);
+  const base = `/api/organizations/${scenario.organizationId}`;
+  const denied = await call(member, base + '/invitations', 'POST', { email: scenario.outsider.email, role: 'MEMBER' });
+  expect(denied.status).toBe(403);
+  expect(denied.body.code).toBe('TEAM_FORBIDDEN');
+  expect((await call(member, base + '/members/' + scenario.member.userId, 'PATCH', { role: 'OWNER' })).status).toBe(403);
+  await page.getByRole('button', { name: 'Change role for Expanded 08 Member', exact: true }).click();
+  const change = page.getByRole('dialog', { name: 'Change member role', exact: true });
+  await change.getByLabel('New role').selectOption('ADMIN');
+  await change.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(change).toHaveCount(0);
+  await member.reload();
+  await expect(member.getByRole('button', { name: 'Create invitation', exact: true })).toBeVisible();
+  expect((await read(member, base + '/members')).items.find((item: { id: string }) => item.id === scenario.member.userId).role).toBe('ADMIN');
+  const adminDenied = await call(member, base + '/invitations', 'POST', { email: scenario.outsider.email, role: 'ADMIN' });
+  expect(adminDenied.status).toBe(403); expect(adminDenied.body.code).toBe('TEAM_FORBIDDEN');
+  await page.getByRole('button', { name: 'Change role for Expanded 08 Owner', exact: true }).click();
+  await change.getByLabel('New role').selectOption('MEMBER');
+  await change.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(change.getByRole('alert')).toContainText('Keep at least one OWNER');
+  expect((await read(page, base + '/members')).items.find((item: { id: string }) => item.id === scenario.owner.userId).role).toBe('OWNER');
+});
+
+test('09 Cross-organization project and task isolation', async ({ page, scenario, actorPage }) => {
+  await login(page, scenario.owner);
+  const work = await createWork(page, scenario.organizationId, '09');
+  const member = await actorPage(scenario.member);
+  await go(member, scenario.organizationId, 'projects', work.projectId);
+  await expect(member.getByRole('button', { name: 'View task ' + work.title, exact: true })).toBeVisible();
+  await expect(member.getByRole('button', { name: /New Task/ })).toHaveCount(0);
+  await expect(member.getByRole('combobox', { name: 'Move ' + work.title, exact: true })).toBeDisabled();
+  expect((await call(member, work.base, 'PATCH', { name: 'Unauthorized project edit' })).status).toBe(403);
+  expect((await call(member, `${work.base}/tasks/${work.taskId}`, 'PATCH', { status: 'DONE' })).status).toBe(403);
+  const outsider = await actorPage(scenario.outsider);
+  for (const path of [work.base, `${work.base}/tasks`, `${work.base}/tasks/${work.taskId}`, `/api/organizations/${scenario.foreignOrganizationId}/projects/${work.projectId}/tasks/${work.taskId}`]) {
+    const response = await call(outsider, path); expect(response.status).toBe(404);
+    expect(JSON.stringify(response.body)).not.toContain(work.title);
+  }
+  expect((await call(outsider, `${work.base}/tasks/${work.taskId}`, 'PATCH', { status: 'DONE' })).status).toBe(404);
+  await go(outsider, scenario.organizationId, 'projects', work.projectId, work.taskId);
+  await expect(outsider.getByText('The linked workspace is unavailable. Refresh to try again.', { exact: true })).toBeVisible();
+  await expect(outsider.getByText(work.title, { exact: true })).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Private project 09 task board', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Move ' + work.title, exact: true })).toHaveValue('BACKLOG');
+  expect((await read(page, `${work.base}/tasks`)).items).toEqual([expect.objectContaining({ id: work.taskId, status: 'BACKLOG' })]);
+});
+
+test('10 Comments and notification isolation', async ({ page, scenario, actorPage }) => {
+  await login(page, scenario.owner);
+  const work = await createWork(page, scenario.organizationId, '10');
+  await page.getByRole('button', { name: 'View task ' + work.title, exact: true }).click();
+  const ownerDialog = page.getByRole('dialog', { name: 'Task details', exact: true });
+  await expect(ownerDialog.getByLabel('Assignee', { exact: true }).getByRole('option', { name: /Expanded 10 Member/ })).toHaveCount(1);
+  await ownerDialog.getByLabel('Assignee', { exact: true }).selectOption(scenario.member.userId);
+  await ownerDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(ownerDialog).toHaveCount(0);
+  const member = await actorPage(scenario.member);
+  await go(member, scenario.organizationId, 'projects', work.projectId, work.taskId);
+  const dialog = member.getByRole('dialog', { name: 'Task details', exact: true });
+  await dialog.getByLabel('Add a comment', { exact: true }).fill('Shared QA note');
+  await expect(dialog.getByLabel('Mention member', { exact: true }).getByRole('option', { name: /Expanded 10 Owner/ })).toHaveCount(1);
+  await dialog.getByLabel('Mention member', { exact: true }).selectOption(scenario.owner.userId);
+  await dialog.getByRole('button', { name: 'Post comment', exact: true }).click();
+  const article = dialog.getByRole('article', { name: 'Comment by Expanded 10 Member', exact: true });
+  await expect(article).toContainText('Shared QA note');
+  const commentsPath = `${work.base}/tasks/${work.taskId}/comments`;
+  const comment = (await read(member, commentsPath)).items[0];
+  const notificationPath = `/api/organizations/${scenario.organizationId}/notifications`;
+  const assignment = (await read(member, notificationPath)).items.find((item: { kind: string }) => item.kind === 'TASK_ASSIGNED');
+  expect(assignment).toBeDefined();
+  const mentions = (await read(page, notificationPath)).items;
+  expect(mentions).toEqual([expect.objectContaining({ kind: 'MENTION', taskId: work.taskId, projectId: work.projectId })]);
+  expect((await call(page, `${notificationPath}/${assignment.id}/read`, 'PATCH')).status).toBe(404);
+  expect((await call(page, `${commentsPath}/${comment.id}`, 'PATCH', { body: 'Not the author', version: comment.version })).status).toBe(403);
+  expect((await call(page, `${commentsPath}/${comment.id}?version=${comment.version}`, 'DELETE')).status).toBe(403);
+  const outsider = await actorPage(scenario.outsider);
+  expect((await call(outsider, commentsPath)).status).toBe(404);
+  expect((await call(outsider, `${commentsPath}/${comment.id}?version=${comment.version}`, 'DELETE')).status).toBe(404);
+  expect((await call(outsider, notificationPath)).status).toBe(404);
+  await article.getByRole('button', { name: 'Edit comment', exact: true }).click();
+  await article.getByLabel('Edit comment', { exact: true }).fill('Updated collaboration note');
+  await article.getByRole('button', { name: 'Save comment', exact: true }).click();
+  await expect(article).toContainText('Updated collaboration note');
+  await member.reload();
+  await expect(member.getByRole('article', { name: 'Comment by Expanded 10 Member', exact: true })).toContainText('Updated collaboration note');
+  await member.getByRole('button', { name: 'Close task dialog', exact: true }).click();
+  await clickHydrated(member.getByRole('button', { name: /^Notifications/ }));
+  const notifications = member.getByRole('dialog', { name: 'Notifications', exact: true });
+  await expect(notifications).toContainText('You were assigned to a task.');
+  await notifications.getByRole('button', { name: 'Mark as read', exact: true }).click();
+  await expect(notifications.getByText('Read', { exact: true })).toBeVisible();
+  expect((await read(member, notificationPath)).items.find((item: { id: string }) => item.id === assignment.id).readAt).not.toBeNull();
+  expect((await read(member, commentsPath)).items[0].body).toBe('Updated collaboration note');
+});
+
+test('11 Sprint permissions and unfinished completion', async ({ page, scenario, actorPage }) => {
+  await login(page, scenario.owner);
+  const work = await createWork(page, scenario.organizationId, '11');
+  await newSprint(page, 'Edge Sprint');
+  const sprint = (await read(page, work.base + '/sprints')).items[0];
+  const member = await actorPage(scenario.member);
+  await go(member, scenario.organizationId, 'projects', work.projectId);
+  await expect(member.getByRole('button', { name: 'View task ' + work.title, exact: true })).toBeVisible();
+  await expect(member.getByRole('button', { name: 'New sprint', exact: true })).toHaveCount(0);
+  expect((await call(member, `${work.base}/sprints/${sprint.id}/start`, 'POST')).status).toBe(403);
+  expect((await call(member, `${work.base}/tasks/${work.taskId}/planning`, 'PATCH', { sprintId: sprint.id, storyPoints: 3 })).status).toBe(403);
+  // Peer login/dev revalidation can discard another tab's component-only board
+  // selection. Reopen through the implemented deep link before interacting.
+  await go(page, scenario.organizationId, 'projects', work.projectId);
+  await expect(page.getByRole('button', { name: /New Task/ })).toBeVisible();
+  await selectHydrated(page.getByRole('combobox', { name: 'Board view', exact: true }), 'backlog');
+  await expect(page.getByRole('region', { name: 'Planning tasks', exact: true })).toBeVisible();
+  const plan = page.getByRole('form', { name: 'Plan ' + work.title, exact: true });
+  await expect(plan.getByLabel('Sprint', { exact: true }).getByRole('option', { name: /Edge Sprint/ })).toHaveCount(1);
+  await plan.getByLabel('Sprint', { exact: true }).selectOption(sprint.id);
+  await plan.getByLabel('Story points', { exact: true }).selectOption('3');
+  await plan.getByRole('button', { name: 'Save plan', exact: true }).click();
+  await expect(plan).toHaveCount(0);
+  await selectHydrated(page.getByRole('combobox', { name: 'Board view', exact: true }), sprint.id);
+  await page.getByRole('button', { name: 'Start sprint', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Start sprint?', exact: true }).getByRole('button', { name: 'Confirm start', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Complete sprint', exact: true })).toBeVisible();
+  await newSprint(page, 'Second Sprint');
+  const second = (await read(page, work.base + '/sprints')).items.find((item: { name: string }) => item.name === 'Second Sprint');
+  await expect(page.getByRole('button', { name: 'Start sprint', exact: true })).toBeDisabled();
+  expect((await call(page, `${work.base}/sprints/${second.id}/start`, 'POST')).status).toBe(409);
+  const missingChoice = await call(page, `${work.base}/sprints/${sprint.id}/complete`, 'POST', {});
+  expect(missingChoice.status).toBe(400); expect(missingChoice.body.code).toBe('UNFINISHED_CHOICE_REQUIRED');
+  await selectHydrated(page.getByRole('combobox', { name: 'Board view', exact: true }), sprint.id);
+  await page.getByRole('button', { name: 'Complete sprint', exact: true }).click();
+  const complete = page.getByRole('dialog', { name: 'Complete sprint?', exact: true });
+  await expect(complete.getByRole('button', { name: 'Confirm completion', exact: true })).toBeDisabled();
+  await complete.getByLabel('Move 1 unfinished tasks', { exact: true }).selectOption('BACKLOG');
+  await complete.getByRole('button', { name: 'Confirm completion', exact: true }).click();
+  await expect(complete).toHaveCount(0);
+  await page.reload();
+  // This scenario now has projectId in its URL, so reload restores the board.
+  await expect(page.getByRole('region', { name: 'Task board for Private project 11', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /New Task/ })).toBeVisible();
+  await selectHydrated(page.getByRole('combobox', { name: 'Board view', exact: true }), sprint.id);
+  expect(await read(page, `${work.base}/sprints/${sprint.id}`)).toEqual(expect.objectContaining({ status: 'COMPLETED', progress: expect.objectContaining({ totalTasks: 1, completedTasks: 0, remainingTasks: 1, totalStoryPoints: 3 }) }));
+  const task = (await read(page, work.base + '/tasks')).items[0];
+  expect(task).toEqual(expect.objectContaining({ id: work.taskId, sprintId: null, storyPoints: 3, status: 'BACKLOG' }));
+  expect((await call(page, `${work.base}/tasks/${work.taskId}/planning`, 'PATCH', { sprintId: sprint.id })).status).toBe(409);
+});
+
+test('12 Lost session denies protected reads and writes', async ({ page, scenario, context }) => {
+  await login(page, scenario.owner);
+  const work = await createWork(page, scenario.organizationId, '12');
+  await context.clearCookies();
+  expect((await call(page, '/api/users/me')).status).toBe(401);
+  expect((await call(page, `${work.base}/tasks/${work.taskId}`, 'PATCH', { status: 'DONE' })).status).toBe(401);
+  await page.goto(`/dashboard?view=projects&organizationId=${scenario.organizationId}&projectId=${work.projectId}&taskId=${work.taskId}`);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator('#workspace-main')).toHaveCount(0);
+  await expect(page.getByText(work.title, { exact: true })).toHaveCount(0);
+  await login(page, scenario.owner);
+  expect((await read(page, `${work.base}/tasks`)).items).toEqual([expect.objectContaining({ id: work.taskId, status: 'BACKLOG' })]);
+});
