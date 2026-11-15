@@ -1,0 +1,102 @@
+# Phase 15E — manual native AMD64 memory verification
+
+Prepared 2026-11-15, baseline `15aa307`. **Verdict: UNVERIFIED.** No native GitHub Actions execution has occurred. This session prepared a manual workflow and focused policy/provenance/cleanup tests; it did not deploy, access hosted Supabase, run browsers/full suites, alter existing Docker resources, commit, push or trigger Actions.
+
+## Why another measurement is needed
+
+[Phase 15C](PHASE-15C-hosting-validation.md) passed a native ARM64 small workload with a 309.61 MiB peak. [Phase 15D](PHASE-15D-amd64-validation.md) passed functional checks through AMD64 emulation but peaked at 503.07 MiB, failing the existing 15% headroom target. Neither establishes native AMD64 capacity. This workflow uses GitHub's standard **`ubuntu-24.04` X64 runner**, not `ubuntu-24.04-arm`, and installs no QEMU/binfmt/emulation setup. Host `uname`, Python host architecture and Docker-daemon architecture must all indicate Linux AMD64. The application image and running process are also checked.
+
+Workflow: **Native AMD64 memory validation (manual)**, file [native-amd64-memory.yml](../.github/workflows/native-amd64-memory.yml). Only `workflow_dispatch` is declared; the job accepts `main` only. No push, PR, schedule or workflow-run trigger is added. Existing security/quality, automatic four-case Chromium smoke and manual E2E workflows are unchanged. This is an optional diagnostic, not a newly required gate.
+
+## Artifact provenance — no Maven build
+
+Input `source_ci_run_id` must identify a **completed successful main-push run of `.github/workflows/security-ci.yml` at exactly the manual workflow's commit SHA**. The helper reads metadata using the job's short-lived token with `actions: read` and `contents: read` only. It rejects PR, unrelated, failed, running and stale-commit source runs. It never prints token values or the complete API response.
+
+The pinned download action retrieves the existing **`e2e-backend`** artifact from that run. The existing artifact retention is **one day**; an expired/missing artifact fails closed, with no fallback to an old local JAR or ad hoc Maven build. A downloaded `backend.commit` must equal `GITHUB_SHA`. The helper verifies the single intended executable JAR name, JarLauncher/Start-Class, absence of stale duplicate application classes, matching embedded POM and matching default/free properties. It records the actual JAR SHA-256 and commit in diagnostics. Source CI's successful conclusion and artifact service establish the reuse boundary; these metadata checks are not a new independent compilation or supply-chain attestation.
+
+The existing [artifact Dockerfile](../backend/Dockerfile.artifact) builds once with `--platform=linux/amd64 --network=none`, recompiling only the existing deployment guard and copying the JAR. There is **no Maven invocation, new dependency build or change to the artifact/source Dockerfiles**. Production base images remain digest-pinned. PostgreSQL 17 and Node 24 protocol-fixture tags are pulled once with explicit time limits; their resolved IDs are recorded by the fixture probe. These mutable fixture tags are a reproducibility limitation, separate from the pinned application base images.
+
+## Runtime and checks
+
+The Python harness provisions only resources with a random per-run name and `projectflow.native-memory` ownership label: one network, one named data volume and PostgreSQL/JWKS/application containers. API and database host ports bind only loopback. Generated database credentials, TLS CA/server material and ES256 signing keys/tokens remain in a private temporary directory. Nothing targets an existing database.
+
+- PostgreSQL 17 uses TLS with certificate/hostname verification. Separate synthetic migrator/runtime principals have no superuser, bypass-RLS, role/database creation or escalation membership. The migrator applies V1–V7; runtime receives application DML, not schema ownership or Flyway history access.
+- A synthetic minimal `auth.users` table supports the actual V1 foreign key; RLS is enabled. Runtime receives **no Auth SELECT grant** for the invitation-disabled workload. This is not proof of managed Supabase Auth row visibility.
+- An isolated HTTPS fixture supplies real ES256 signatures/public JWKS. Application responses must accept the intended subject and reject anonymous, expired, wrong-audience and corrupted-signature tokens with 401. This does not simulate real Supabase login/refresh/revocation or SMTP.
+- The actual application must start once, return health UP/200, provision its profile, create/list an organization and persist it in PostgreSQL, independently checked with SQL. Idle health must remain 200 for at least 60 seconds.
+- The application runs the unchanged entrypoint/profile as UID 10001 with **512 MiB**, **zero swap**, one CPU and 128 PIDs. Its root filesystem is read-only with a 64 MiB `/tmp`. The helper verifies effective cgroup limits, x86_64/non-root execution and launch-policy flags.
+- Existing 192 MiB heap, 128 MiB metaspace, 32 MiB code cache, 24 MiB direct memory, 512 KiB stacks and Serial GC remain unchanged. Hibernate validates; Flyway, invitations and HTTP dispatch remain disabled. ES256/audience, CORS and all authorization behavior remain intact.
+
+Samples record elapsed time, cgroup `memory.current`/`memory.peak`, OOM/limit-event counters, process RSS/thread count and numeric `memory.stat` breakdown (including anonymous/file/cache categories). Startup duration is container start to first observed UP/200 and includes polling overhead. Idle is health-only polling, not a concurrent-load or long-term soak test. One CPU does not reproduce Render Free fractional-CPU scheduling, sleeping/cold-start behavior or Supabase network latency; a capacity PASS would not close those hosting gates. Process RSS is not substituted for container memory.
+
+## Verdict enforcement
+
+The harness exits nonzero for both **FAIL** and **UNVERIFIED**; scanner/network/prerequisite errors cannot produce a green capacity result.
+
+| Result | Conditions |
+| --- | --- |
+| PASS | All required authentication/persistence/native/limit checks pass; at least 60 seconds idle; complete samples/state; no OOM, limit event, restart or unexpected exit; cleanup complete; peak ≤85% of 512 MiB |
+| FAIL | Observed check failure, OOM/resource-limit event, restart/exit, incomplete cleanup, or peak above the existing 15% headroom gate |
+| UNVERIFIED | Missing prerequisite/artifact, wrong/unavailable native platform, build timeout, or otherwise incomplete observation without an already known failed condition |
+
+Threshold is **435.20 MiB** (456,340,275.2 bytes). Integer arithmetic accepts the largest whole-byte value below that boundary and rejects the next byte; rounding displayed MiB never changes enforcement. Known OOM/headroom/auth failures take priority even if the run ended before idle observation completed. There are no startup retries or automatic limit increases.
+
+A workflow with skipped jobs, missing measurements, failed setup, or canceled execution is **not a PASS**, even if GitHub presents some successful prerequisite steps. The final cleanup step can keep the workflow red if recovery fails; a late fallback success never hides an earlier failed primary cleanup/test.
+
+## Time bounds and cleanup
+
+| Operation | Limit |
+| --- | --- |
+| Whole job | 40 minutes, leaving room for bounded cleanup/upload after normal stage failures |
+| Checkout / Java setup | 2 / 3 minutes |
+| Source metadata / download / artifact checks | 2 minutes each; individual helper subprocesses normally 30 seconds |
+| Each protocol-fixture pull | 100 seconds plus 15-second kill allowance; four-minute step cap |
+| Image build | 300 seconds plus 30-second kill allowance; six-minute step cap |
+| Fixture database / HTTPS readiness | 40 / 20 seconds |
+| Separate migration | 60 seconds |
+| Startup | 180 seconds; individual HTTP calls four seconds |
+| Complete fixture/check process | 420 seconds plus 45-second termination allowance; nine-minute step cap |
+| Fallback cleanup | 150 seconds plus 15-second kill allowance; three-minute step cap |
+| Artifact upload | Three minutes |
+
+A durable ownership manifest is written **before** Docker resources are created. Primary `finally` cleanup and a separate **`if: always()`** fallback inspect exact names and labels before removal, remove containers before the named volume/network, and refuse mismatches. Private workspaces require their own matching marker and safe temporary path; files are retained if resource cleanup fails rather than deleting evidence underneath live resources. Cleanup is idempotent; no global prune, anonymous volume sweep or unowned process/container removal occurs. SIGINT/SIGTERM enter primary cleanup. A canceled step has a later fallback where GitHub permits it.
+
+Hard runner loss/forced job termination cannot guarantee execution of Python or an `always()` step. GitHub-hosted runner teardown is the final isolation boundary. This is not a persistent self-hosted-runner cleanup guarantee; the workflow must remain on the standard ephemeral runner. No local Docker run was attempted merely to test an ARM host's rejection.
+
+## Diagnostics and secret handling
+
+The only uploaded paths are `native-memory-diagnostics/*.json` and `diagnostics.log`, retained seven days in `native-amd64-memory-RUN_ID-ATTEMPT`. They contain:
+
+- Redacted/fixed stage and verdict codes, build duration/status, provenance SHA/checksum, resolved application/fixture image IDs.
+- Numeric startup/idle/memory samples/headroom, boolean API/privilege/native checks, OOM/restart state and cleanup outcomes.
+- Fixed checkpoint JSON lines and fixed exception type names/known log flags, never exception messages or full raw logs.
+
+Raw application/PostgreSQL/JWKS logs, environment files, Docker inspect dumps, HTTP bodies, user IDs, cookies, tokens, keys and credential workspaces are **not uploaded**. Commands capture output internally and replace errors with fixed messages. Temporary build output is kept outside the uploaded directory; failed builds expose only a sanitized stage/exit/duration result. Migration passwords and truststore passwords are passed privately; the issuer runs as the runner UID so Linux token file permissions remain private/readable to the harness. Do not broaden the artifact glob or enable shell tracing for debugging.
+
+## Manual execution — future authorized action
+
+1. Review and publish these changes through normal human-controlled Git operations; nothing is committed/pushed here. The dispatch workflow must exist on the default branch.
+2. Wait for the existing automatic main security/quality workflow to succeed at that **same commit**, and identify its run ID while its one-day `e2e-backend` artifact remains available. A previous green commit is deliberately rejected. If artifacts expire, an authorized operator must arrange fresh existing CI evidence; there is no automatic rerun/fallback here.
+3. Confirm included GitHub Actions minutes/billing controls before invoking a private-repository hosted runner. This introduces no paid plan/resource, but runner usage may consume included quota; stop if execution would require paid usage.
+4. In Actions, select **Native AMD64 memory validation (manual)** → **Run workflow** → branch **main**, and provide `source_ci_run_id`. Or, after authorization:
+
+```sh
+# Replace the value with the successful SAME-COMMIT main security CI run ID.
+SOURCE_CI_RUN_ID=REPLACE_WITH_RUN_ID
+gh workflow run native-amd64-memory.yml --ref main \
+  -f source_ci_run_id="$SOURCE_CI_RUN_ID"
+```
+
+5. Inspect the actual run/jobs and download its sanitized diagnostic artifact. Accept only complete native measurements with PASS and successful cleanup; preserve run URL, SHA, timings, peaks and verdict as new evidence. No run ID or native result is claimed in this document.
+
+**Not invoked in this session.** No GitHub settings/branch protections or automatic workflow behavior changed.
+
+## Focused local evidence and remaining blockers
+
+- **16 policy/provenance/cleanup tests PASS**, covering exact threshold bytes, prior ARM/emulated examples, incomplete metrics, early OOM/exit/restart/auth failures, ARM-host rejection, CLI/subprocess value leakage, stale/untrusted source runs/artifacts, stale duplicate application classes and ownership/idempotency safeguards. Docker, GitHub and databases are mocked/not accessed by these tests.
+- Python syntax, workflow YAML/dispatch/permissions/timeouts/action-pin/step-order checks, extracted shell syntax, diagnostic-upload allowlist, fixture permission policy and `git diff --check` are validated locally.
+- Existing automatic CI, application sources, Dockerfiles, migrations, credentials and E2E suites remain unchanged. No native Docker build, full test suite or browser run was repeated locally.
+
+**Blockers:** actual native Actions execution, a successful same-commit unexpired CI artifact, sufficient included runner quota and measured memory headroom. Hosted PostgreSQL/Auth/tenant/HTTPS/email/backup/operations gates remain independent and pending even if this workflow eventually passes. This is not permission to deploy to Render, Vercel or Supabase.
+
+**Safe to commit the scoped workflow/harness/documentation: YES, as preparation. Native memory verdict: UNVERIFIED until the actual run.**

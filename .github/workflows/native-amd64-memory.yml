@@ -1,0 +1,103 @@
+name: Native AMD64 memory validation (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ci_run_id:
+        description: 'Successful main security CI run at this exact commit (artifact expires after 1 day)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: native-amd64-memory-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-memory:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      DIAGNOSTICS: ${{ runner.temp }}/native-memory-diagnostics
+      OWNERSHIP: ${{ runner.temp }}/native-memory-owner.json
+    steps:
+      - timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - timeout-minutes: 3
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify successful same-commit main CI provenance
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_ci_run_id }}
+        run: |
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          python3 scripts/deploy/native-memory.py verify-source \
+            --source-run-id "$SOURCE_RUN" --output "$DIAGNOSTICS"
+      - timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-backend
+          path: backend/target
+          run-id: ${{ inputs.source_ci_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify executable JAR and native platform
+        timeout-minutes: 2
+        env:
+          SOURCE_RUN: ${{ inputs.source_ci_run_id }}
+        run: |
+          python3 scripts/deploy/native-memory.py verify-artifact \
+            --source-run-id "$SOURCE_RUN" --output "$DIAGNOSTICS"
+      - name: Pull disposable protocol fixtures once
+        timeout-minutes: 4
+        run: |
+          timeout --signal=TERM --kill-after=15s 100s docker pull --platform linux/amd64 postgres:17
+          timeout --signal=TERM --kill-after=15s 100s docker pull --platform linux/amd64 node:24-bookworm-slim
+      - name: Build artifact image without Maven or build-step network
+        timeout-minutes: 6
+        run: |
+          build_start=$SECONDS
+          if timeout --signal=TERM --kill-after=30s 300s docker build \
+            --platform=linux/amd64 --network=none --progress=plain \
+            -f backend/Dockerfile.artifact -t projectflow-native-memory:ci backend \
+            > "$RUNNER_TEMP/native-memory-build-private.log" 2>&1; then
+            printf '{"build":"PASS","seconds":%s}\n' "$((SECONDS-build_start))" > "$DIAGNOSTICS/build.json"
+          else
+            build_exit=$?
+            printf '{"build":"UNVERIFIED","stage":"bounded-image-build","exit":%s,"seconds":%s}\n' "$build_exit" "$((SECONDS-build_start))" > "$DIAGNOSTICS/build.json"
+            exit 1
+          fi
+      - name: One bounded native 512 MiB check with 15 percent headroom
+        timeout-minutes: 9
+        run: |
+          timeout --signal=TERM --kill-after=45s 420s \
+            python3 scripts/deploy/native-memory.py run \
+              --manifest "$OWNERSHIP" --output "$DIAGNOSTICS"
+      - name: Remove only recorded resources on success, failure or cancellation
+        if: always()
+        timeout-minutes: 3
+        run: |
+          timeout --signal=TERM --kill-after=15s 150s \
+            python3 scripts/deploy/native-memory.py cleanup \
+              --manifest "$OWNERSHIP" --output "$DIAGNOSTICS"
+      - name: Upload only sanitized measurements and diagnostic checkpoints
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-amd64-memory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-memory-diagnostics/*.json
+            ${{ runner.temp }}/native-memory-diagnostics/diagnostics.log
+          if-no-files-found: error
+          retention-days: 7
