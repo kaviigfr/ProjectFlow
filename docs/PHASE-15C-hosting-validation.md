@@ -1,10 +1,65 @@
 # Phase 15C — free-hosting compatibility validation
 
-2026-11-15 (Asia/Colombo), baseline `cd2c826`. Local Linux-container investigation only. No hosted Supabase access/SQL, deployment, paid resource, browser, full Maven suite, frontend build, security scan, commit or push. Existing developer PostgreSQL and BossOwner resources are outside this test's ownership.
+2026-11-15 (Asia/Colombo). Final verification baseline `cb7482a`; original attempt baseline `cd2c826`. Local Linux-container investigation only. No hosted Supabase access/SQL, deployment, paid resource, browser, full Maven suite, frontend build, security scan, commit or push. Existing developer PostgreSQL and BossOwner resources are outside this test's ownership.
 
-## Test contract and exact deployment configuration
+## Final artifact-based verification — PASS for tested local conditions
 
-One build attempt, with a **600-second wall-clock limit**, uses the unchanged backend Dockerfile:
+The separately authorized final attempt reused the freshly packaged local executable JAR, avoiding another Maven dependency-resolution build. Manifest checks confirmed JarLauncher, the intended Start-Class, exactly one packaged `com/projectflow/backend/BackendApplication.class`, an embedded POM matching current source, and the exact current free-profile configuration.
+
+- JAR size: **61,492,963 bytes** (58.64 MiB).
+- JAR SHA-256: `b9b7d3555e0328e5556df00af541212065cc7895fe410494d5f977b1c58bf875`.
+- Image: `projectflow-15c:final`, ID `sha256:56a36116179b25638553c2820914c5a99825bc1b322cc29d9a3fd597ac7aba78`.
+- Actual platform: **Linux arm64**, in the local Docker Desktop Linux VM. No amd64 or hosted Render run is claimed.
+
+### Smallest packaging change and exact command
+
+Added `backend/Dockerfile.artifact`: it copies only the verified executable JAR, compiles the existing configuration guard with the pinned JDK, and uses a **byte-identical final runtime stage** from `backend/Dockerfile`. The normal source-building Dockerfile remains unchanged. The build-context allowlist now permits only the specifically named JAR under `target`; other target artifacts remain excluded. No application, entrypoint, JWT, CORS, database migration or profile behavior changed.
+
+```sh
+docker build --network=none --progress=plain   -f backend/Dockerfile.artifact -t projectflow-15c:final backend
+```
+
+This was **one** build with a 180-second supervisor limit: **PASS, exit 0 in 6.965 seconds**. It used cached pinned base images and no Maven/dependency download. The network restriction applies to build steps, not a general promise about registry metadata resolution. No second build or startup was attempted.
+
+The artifact path requires a freshly packaged, trusted, reviewed JAR. A deployment pipeline must verify its commit provenance/checksum and existing CI security gates before staging it; the local checks above are not a CI attestation. The ignored JAR was not committed. A repository-only Render checkout does not magically receive this artifact: future delivery requires an approved artifact/image pipeline or the original source build. This session did not configure one or deploy anything.
+
+### Measured results
+
+| Check | Actual result |
+| --- | --- |
+| Container memory | **536,870,912 bytes (512 MiB)**, cgroup `memory.max` verified |
+| Swap / CPU / process limits | Swap **0**; `cpu.max` **100000 100000** (one CPU); PID limit **128** |
+| Startup to HTTP health UP | **11.083 seconds**, including container start and bounded polling |
+| `/actuator/health` | **HTTP 200**, status UP; PostgreSQL dependency available |
+| ES256 identity | **HTTP 200**, returned the synthetic JWT subject |
+| Negative authentication | Anonymous, expired and wrong-audience requests each **HTTP 401** |
+| Restricted persistence | Profile **HTTP 200**, organization creation **HTTP 201**, organization list **HTTP 200**; organization independently present in PostgreSQL |
+| Migration/runtime boundaries | V1–V7 applied by a separate non-superuser migrator; runtime had no ownership/escalation/schema CREATE and **no Auth SELECT grant** |
+| Idle observation | **62.349 seconds**, health-only polling and no further business traffic |
+| Idle cgroup memory | **304.11–309.27 MiB**; final sample **309.14 MiB** |
+| Peak accounted memory | **309.61 MiB**, from cgroup `memory.peak`, including native allocations/cache |
+| Maximum sampled process RSS | **238.11 MiB**; maximum sampled process threads **27** |
+| OOM/resource events | `oom`, `oom_kill`, `max` and `high` event counters all **0** |
+| Process state before cleanup | Running, `OOMKilled=false`; no unexpected exit or application exception observed |
+| Whole fixture/check/cleanup run | **80.594 seconds**, supervisor exit 0 |
+
+Twenty-six memory/thread samples were collected across startup and idle. The cgroup peak leaves **202.39 MiB (~39.5%)** headroom under the test's 512 MiB ceiling, exceeding the proposed 15% small-demo target for this limited workload. It does **not** establish that untested concurrency, larger data, prolonged uptime, a different CPU allocation or amd64 will fit. Process RSS and cgroup memory use different accounting; neither is substituted for the other.
+
+PID 1's actual command line confirmed the original heap/metaspace/direct-memory/code-cache/stack/GC/CPU flags and forced free profile, Flyway-off, Hibernate validate, ES256/audience and invitation-off settings listed below. The observed 27 total JVM threads include non-Tomcat JVM/scheduler threads; the configured Tomcat request-thread ceiling remains 16. No JVM limit was relaxed to pass the test. The test also applied a read-only root filesystem and a 64 MiB ephemeral `/tmp`.
+
+Fixtures were entirely local: cached PostgreSQL 17, generated credentials, a synthetic minimal Auth table with RLS retained, a separately privileged migrator and an ES256 HTTPS JWKS issuer. JDBC used `verify-full` with a disposable CA, and Java trusted only the fixture CA added through a test truststore for the issuer. Only public certificate/trust material was mounted into the application. Test signing keys, tokens and database passwords were never printed. These signed test tokens verify the actual backend decoder; they are **not hosted Supabase login/session evidence**. No browser was used.
+
+### Final cleanup — PASS
+
+Ownership labels were checked before removing the three test-owned containers and their anonymous database volume/network. Cleanup reported **zero errors**, **zero remaining owned containers/networks**, **zero new running containers**, and **zero new volumes/networks**. All baseline networks/volumes were preserved, and all **10** baseline running containers—including developer PostgreSQL and BossOwner resources—remained running. No global prune or unowned removal occurred. The private fixture directory and its credentials/certificates/tokens were erased. Forced removal was used after measurement; graceful shutdown under load was not tested.
+
+The built image and ordinary build cache are retained intentionally, not running infrastructure. Non-secret result records remain at `/tmp/projectflow-15c-final/build-result.json`, `runtime-result.json` and `harness-result.json`; samples and effective limits are in the runtime result. The temporary local harness is not committed and does not contain generated secret values after fixture erasure.
+
+**Local 512 MiB result: PASS for this Linux arm64 startup/small authenticated workload. Hosted release: still NO-GO pending the independent Supabase, amd64/Render and HTTPS/operational gates below.**
+
+## Original attempt: test contract and exact deployment configuration
+
+The original build attempt, with a **600-second wall-clock limit**, used the source-building backend Dockerfile:
 
 ```sh
 docker build --progress=plain -t projectflow-15c:cd2c826 backend
@@ -15,7 +70,7 @@ Pinned official multi-platform base indexes:
 - Builder: `eclipse-temurin:25-jdk-noble@sha256:80f67fb3d6f76e2d817d98a4cc2a9cf05f054d4e6adc5e2144bde671d722e63f`.
 - Runtime: `eclipse-temurin:25-jre-noble@sha256:e3b6f7887a50f20d8f07abf279d8a81a5953fb398a9555bd9edd56b9bd15968c`.
 
-The Docker daemon reports `aarch64`; default image resolution targets **Linux arm64**, not an amd64 Render host. A successful native run would establish only the tested platform/resource conditions, not Render's CPU/network behavior. No second/emulated build is authorized by this one-attempt plan.
+The Docker daemon reports `aarch64`; default image resolution targets **Linux arm64**, not an amd64 Render host. A successful native run would establish only the tested platform/resource conditions, not Render's CPU/network behavior. No second/emulated build was performed in that original session; the final artifact attempt above was separately authorized.
 
 The image runs UID/GID 10001, Java 25 and profile `free`, with host-controlled unprivileged port binding. JVM arguments: initial heap 64 MiB, max heap 192 MiB, metaspace cap 128 MiB, code cache 32 MiB, direct memory 24 MiB, stack 512 KiB, Serial GC, one active processor and exit on OOM. Tomcat max 16/min-spare 2 threads, 64 connections/32 accept backlog; Hikari maximum 2/minimum-idle 0 and acquisition timeout 5 seconds. Shutdown budget is 20 seconds. Flyway and invitations/HTTP worker are forced off; Hibernate validates the existing schema. ES256 and the expected audience remain enforced.
 
@@ -25,16 +80,16 @@ Prepared fixtures use cached PostgreSQL 17, generated test-only credentials, sep
 
 The bounded runtime plan, conditional on a successful build, measures time from container start to HTTP health UP, cgroup current/peak/events, process RSS/thread count, anonymous rejection, valid identity, invalid audience/expired-token rejection, profile and organization persistence, and 60 seconds of idle health/stability. It is one focused startup/API check, not a load or soak test. No system Chrome or Playwright is involved.
 
-## Observed result
+## Original attempt result — historical evidence
 
-**Verdict: UNVERIFIED memory compatibility; NO-GO for hosting release.** The single exact-image build timed out. No substitute artifact, second build, download retry or runtime launch was attempted.
+**Original verdict: UNVERIFIED memory compatibility.** The source-image build timed out; the final artifact run above now provides the local runtime evidence. No substitute artifact, second build, download retry or runtime launch was attempted.
 
 | Measurement / check | Observed evidence |
 | --- | --- |
 | Build result | Wrapper exit **124**, timeout **600.025 seconds (10m 0.025s)** |
 | Base image fetch | Both pinned indexes resolved; runtime layers finished downloading/extracting at BuildKit elapsed **424.6s** |
 | Last active stage | `[build 8/8] RUN ./mvnw -B -ntp -DskipTests -Dproject.build.outputTimestamp="2026-11-15T00:00:00Z" package && javac -d /guard deploy/DeploymentGuard.java` |
-| Packaging evidence | No Maven application/build progress or successful packaging output before deadline; stage canceled by the bounded supervisor |
+| Packaging evidence | Final buffered log contains project scanning at Maven-step 56.11s and repository metadata at 94.67s, followed by HTTP 401 metadata warnings at 101.6/102.9s; no successful packaging before supervisor cancellation |
 | Cancellation | BuildKit reported `#14 CANCELED` and `failed to solve: Canceled: context canceled` |
 | Deployment image | `projectflow-15c:cd2c826` **does not exist**; no final image ID or executable artifact from this build |
 | Linux architecture actually run | **None**; daemon/default build target Linux arm64 only, no application runtime executed |
@@ -44,7 +99,7 @@ The bounded runtime plan, conditional on a successful build, measures time from 
 | JVM/thread/cgroup effective limits | Intended configuration reviewed; **runtime enforcement UNVERIFIED** |
 | Idle stability / OOM / unexpected exits | **UNVERIFIED — no application process existed**; no no-OOM claim |
 
-Slow initial layer transfer is directly visible. The underlying cause of the silent packaging step is **not established**: the log does not distinguish Maven-wrapper distribution fetching, repository/DNS/TLS access or subsequent Maven work. Cancellation is the timeout mechanism, not proof of a broken application or insufficient RAM. Do not infer 512 MiB failure from a build that never produced an image. A separately authorized future attempt should first diagnose build-container Maven/repository connectivity; do not change trust/security checks to make downloads work.
+The final buffered log supersedes the original live-tail impression of a silent Maven step. Initial image transfer was slow, and cold Maven repository/dependency resolution was the likely remaining bottleneck, including inherited Flyway repository metadata HTTP 401 responses. No compiler/test-phase progress established a compilation or test bottleneck. Cancellation was the supervisor timeout, not evidence of application OOM. The final artifact path avoids repeating dependency resolution without changing runtime trust or security checks.
 
 ### Cleanup evidence
 
@@ -80,7 +135,7 @@ Reviewed [Phase 15B](PHASE-15B-free-hosting.md), [verification SQL](deployment/v
 
 ## Remaining release gates and recommendation
 
-- Obtain an actual successful exact-image build and bounded Linux 512 MiB health/authenticated-persistence/idle measurement before declaring memory suitability. If only arm64 passes, document the separate amd64/Render platform gap.
+- **Local arm64 startup/small-workload gate closed by the final run above.** Actual amd64/Render behavior, fractional CPU/cold starts, sustained/concurrent load and long-lived memory remain unverified.
 - Retain the Phase 15B 15% memory-headroom target and zero OOM/restart criterion; a minute of idle stability cannot establish concurrency/long-lived memory behavior.
 - Complete actual hosted role/login and browser-role denial metadata, tenant/API checks, session/issuer/JWKS and verified TLS/session-pooler evidence under a separately authorized task.
 - Verify real Vercel/Render HTTPS/cookies/headers and cold-start error/retry behavior. The current 10–12 second proxy bounds cannot cover minute-scale wake-up; do not weaken them or silently replay writes.
@@ -91,8 +146,8 @@ No local result in this phase can certify production security or authorize deplo
 ## Focused checks and change scope
 
 - Existing standalone deployment guard: compiled with local Java 25; **valid case plus 16 rejection cases PASS**. This is configuration checking, not the deployment image's build/runtime result.
-- Runtime fixture script: Python AST syntax checked; generated outside the repository and not deployed.
+- Final runtime fixture script: Python AST syntax checked, generated outside the repository, executed once locally and not deployed.
 - Final document/local-link/fence checks, read-only SQL/forced security-policy assertions and `git diff --check`: **PASS**.
-- Repository change is this report only; application, image definition, environment templates, migrations, credentials and QA suites remain unchanged.
+- Final changes: this report, optional `backend/Dockerfile.artifact` and the narrow JAR exception in `backend/.dockerignore`. Original runtime Dockerfile, application/profile/entrypoint, migrations, environment templates and QA suites remain unchanged.
 
-**Safe to commit this documentation-only milestone: YES. Deployment/memory GO: NO — build and runtime evidence remain incomplete.** Existing Phase 15A/15B and hosted verification instructions are preserved. No application or deployment artifact was changed to bypass the blocker.
+**Safe to commit the scoped packaging/report changes: YES, with the explicit platform/load/hosted gaps above. Local measured memory verification: PASS; production/hosted deployment approval is not granted.** Existing Phase 15A/15B and hosted verification instructions are preserved.

@@ -12,3 +12,7 @@
 **/*.pem
 **/*.key
 **/*.log
+
+# Only the explicit packaged artifact is available to Dockerfile.artifact.
+!target/
+!target/backend-0.0.1-SNAPSHOT.jar
