@@ -88,6 +88,7 @@ public class TeamService {
         String preliminaryRole = manage(org, user, false);
         if (!Set.of("ADMIN", "MEMBER").contains(requestedRole) || (!preliminaryRole.equals("OWNER") && !requestedRole.equals("MEMBER")))
             throw error(HttpStatus.FORBIDDEN, "TEAM_FORBIDDEN");
+        delivery.requireAvailable();
         var reservation = outbox.prepare();
         return creationTransaction.execute(status -> createInvitation(org, user, email, requestedRole, reservation));
     }

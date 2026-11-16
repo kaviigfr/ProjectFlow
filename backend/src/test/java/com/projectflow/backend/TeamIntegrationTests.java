@@ -215,10 +215,17 @@ class TeamIntegrationTests {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired com.projectflow.backend.team.outbox.InvitationOutbox outbox;
     @Test void failedDeliveryRollsBackAndMissingProfilesDoNotConsumeInvitations() throws Exception {
-        var failing = new com.projectflow.backend.team.TeamService(jdbc, users, (email, token) -> {
-            throw new com.projectflow.backend.api.ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INVITATION_DELIVERY_UNAVAILABLE", "Unavailable");
+        var delivered = new java.util.concurrent.atomic.AtomicBoolean();
+        var failing = new com.projectflow.backend.team.TeamService(jdbc, users, new com.projectflow.backend.team.InvitationDelivery() {
+            // Admit this synthetic provider so delivery still fails inside the creation transaction.
+            @Override public void requireAvailable() {}
+            @Override public String deliver(String email, String token) {
+                delivered.set(true);
+                throw new com.projectflow.backend.api.ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INVITATION_DELIVERY_UNAVAILABLE", "Unavailable");
+            }
         }, collaboration, outbox, transactions);
         assertThrows(com.projectflow.backend.api.ApiException.class, () -> failing.invite(org, owner, "invitee@example.test", "MEMBER"));
+        assertTrue(delivered.get());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM projectflow.organization_invitations", Integer.class));
         var created = invite("MEMBER");
         jdbc.update("DELETE FROM projectflow.app_users WHERE id = ?", invited);
