@@ -1,10 +1,38 @@
 # Phase 15E — manual native AMD64 memory verification
 
-Prepared 2026-11-15, baseline `15aa307`. **Verdict: UNVERIFIED.** No native GitHub Actions execution has occurred. This session prepared a manual workflow and focused policy/provenance/cleanup tests; it did not deploy, access hosted Supabase, run browsers/full suites, alter existing Docker resources, commit, push or trigger Actions.
+Prepared 2026-11-15; evidence updated **2026-11-16**. **Native CI verdict: PASS** for commit `1daba143e25ff91b99713b43fb019c2dfb74410c`. Actual Render hosting and hosted Supabase readiness remain **UNVERIFIED**. The update records verified run results supplied by the project owner; this documentation-only session made no hosted requests or artifact downloads and did not start applications, touch Docker/databases, trigger CI, commit or push. Historical preparation and repair evidence below is retained with its original scope.
 
-## Why another measurement is needed
+## Verified native AMD64 evidence — recorded 2026-11-16
 
-[Phase 15C](PHASE-15C-hosting-validation.md) passed a native ARM64 small workload with a 309.61 MiB peak. [Phase 15D](PHASE-15D-amd64-validation.md) passed functional checks through AMD64 emulation but peaked at 503.07 MiB, failing the existing 15% headroom target. Neither establishes native AMD64 capacity. This workflow uses GitHub's standard **`ubuntu-24.04` X64 runner**, not `ubuntu-24.04-arm`, and installs no QEMU/binfmt/emulation setup. Host `uname`, Python host architecture and Docker-daemon architecture must all indicate Linux AMD64. The application image and running process are also checked.
+- [Successful main security/quality CI: 43830992668](https://github.com/kaviigfr/ProjectFlow/actions/runs/43830992668).
+- [Successful native AMD64 validation: 43833735624](https://github.com/kaviigfr/ProjectFlow/actions/runs/43833735624).
+- Verified commit: `1daba143e25ff91b99713b43fb019c2dfb74410c` for the supplied evidence; it also matches local HEAD at documentation review.
+
+| Measurement / check | Verified result supplied |
+| --- | --- |
+| Platform | Native Linux AMD64, existing `ubuntu-24.04` manual validation |
+| Artifact image build | **16 seconds** |
+| Startup to healthy HTTP response | **15.549 seconds**, health **200** |
+| Container memory limit | **536,870,912 bytes / 512 MiB** |
+| Peak accounted memory | **244,113,408 bytes / 232.80 MiB** |
+| Available peak headroom | **54.5303%**, approximately **279.20 MiB** |
+| Existing acceptance threshold | Peak ≤85% of limit (**435.20 MiB**): **PASS** |
+| Idle observation | **61.017 seconds**, exceeding the 60-second minimum |
+| Authentication / invalid-token checks | **PASS**, including the workflow's positive identity and negative JWT checks |
+| Organization/database persistence | **PASS** |
+| Restricted database fixture / V1–V7 | **PASS**, seven migrations |
+| OOM events | **Zero** |
+| Cleanup | **PASS** |
+
+Peak conversion and headroom were independently recalculated locally from the supplied byte counts. Idle minimum/maximum memory, process RSS, image digest, artifact checksum and exact run-completion timestamps were not supplied or retrieved in this session and are not invented here. The date above is the evidence-recording date, not a claimed workflow completion timestamp. Existing diagnostic retention/provenance procedures remain applicable; preserve the redacted run record before artifact expiry.
+
+This closes the **native CI small-workload memory gate** that ARM64 and emulated AMD64 evidence could not close. It does not relabel Phase 15D's emulated headroom failure as a pass. Real ES256 test signatures and local database restrictions do not prove hosted Auth settings, browser-role denial or deployed tenant isolation. One CPU, synthetic fixtures and roughly one minute idle do not establish Render Free fractional-CPU performance, cold starts, long-term/concurrent load or Supabase network behavior. Even this CI startup exceeded the application's existing 10–12 second proxy bounds; actual Render cold-start/retry UX remains an acceptance gate, without weakening timeouts or replaying writes.
+
+For remaining gates and a strictly read-only hosted audit checklist, see [Phase 15F hosting readiness](PHASE-15F-hosting-readiness.md). No deployment authorization is implied by this PASS.
+
+## Why native measurement was needed
+
+[Phase 15C](PHASE-15C-hosting-validation.md) passed a native ARM64 small workload with a 309.61 MiB peak. [Phase 15D](PHASE-15D-amd64-validation.md) passed functional checks through AMD64 emulation but peaked at 503.07 MiB, failing the existing 15% headroom target. Those historical results alone did not establish native AMD64 capacity; the native run recorded above now supplies the bounded CI evidence. This workflow uses GitHub's standard **`ubuntu-24.04` X64 runner**, not `ubuntu-24.04-arm`, and installs no QEMU/binfmt/emulation setup. Host `uname`, Python host architecture and Docker-daemon architecture must all indicate Linux AMD64. The application image and running process are also checked.
 
 Workflow: **Native AMD64 memory validation (manual)**, file [native-amd64-memory.yml](../.github/workflows/native-amd64-memory.yml). Only `workflow_dispatch` is declared; the job accepts `main` only. No push, PR, schedule or workflow-run trigger is added. Existing security/quality, automatic four-case Chromium smoke and manual E2E workflows are unchanged. This is an optional diagnostic, not a newly required gate.
 
@@ -87,7 +115,7 @@ gh workflow run native-amd64-memory.yml --ref main \
   -f source_ci_run_id="$SOURCE_CI_RUN_ID"
 ```
 
-5. Inspect the actual run/jobs and download its sanitized diagnostic artifact. Accept only complete native measurements with PASS and successful cleanup; preserve run URL, SHA, timings, peaks and verdict as new evidence. No run ID or native result is claimed in this document.
+5. Inspect the actual run/jobs and download its sanitized diagnostic artifact. Accept only complete native measurements with PASS and successful cleanup; preserve run URL, SHA, timings, peaks and verdict as new evidence. The successful run above is now recorded; use this procedure only for a separately authorized future revalidation.
 
 **Not invoked in this session.** No GitHub settings/branch protections or automatic workflow behavior changed.
 
@@ -97,11 +125,11 @@ gh workflow run native-amd64-memory.yml --ref main \
 - Python syntax, workflow YAML/dispatch/permissions/timeouts/action-pin/step-order checks, extracted shell syntax, diagnostic-upload allowlist, fixture permission policy and `git diff --check` are validated locally.
 - Existing automatic CI, application sources, Dockerfiles, migrations, credentials and E2E suites remain unchanged. No native Docker build, full test suite or browser run was repeated locally.
 
-**Blockers:** actual native Actions execution, a successful same-commit unexpired CI artifact, sufficient included runner quota and measured memory headroom. Hosted PostgreSQL/Auth/tenant/HTTPS/email/backup/operations gates remain independent and pending even if this workflow eventually passes. This is not permission to deploy to Render, Vercel or Supabase.
+**Current status:** the supplied successful main/native runs close the initial native-execution, same-commit CI provenance and measured-headroom prerequisites. Future reruns still require fresh eligible artifacts and available included quota. Hosted PostgreSQL/Auth/tenant/HTTPS/email/backup/operations gates remain independent and pending. This is not permission to deploy to Render, Vercel or Supabase.
 
-**Safe to commit the scoped workflow/harness/documentation: YES, as preparation. Native memory verdict: UNVERIFIED until the actual run.**
+**Native memory verdict: PASS for the recorded CI workload. Hosted deployment readiness: pending.** The workflow/harness preparation was previously safe to commit; this evidence update changes documentation only.
 
-## CI blocker investigation — commit `5014360`
+## Historical CI blocker investigation — commit `5014360`
 
 Read-only remote evidence: [main CI run 43716279035](https://github.com/kaviigfr/ProjectFlow/actions/runs/43716279035) and [native workflow validation run 43716277917](https://github.com/kaviigfr/ProjectFlow/actions/runs/43716277917), both at `50143609ec56073c6fcf2665fd6ca9011d521e79`. Backend and frontend jobs succeeded; the secret job failed and smoke was consequently skipped. No new run was triggered during this investigation.
 
@@ -140,4 +168,4 @@ Files changed for this repair: `.gitleaksignore`, `.github/workflows/native-amd6
 
 **Human next steps:** review the two exact false-positive exemptions and workflow diff, publish through normal approved Git operations, allow the existing main CI to finish successfully, then manually invoke native validation using that new same-commit run's unexpired artifact. Do not reuse failed run 43716279035 as provenance or dispatch against an older commit. No rotation/revocation or history rewrite is indicated by these false positives.
 
-**Safe to commit this repair: YES. Remote CI recovery and native memory remain UNVERIFIED until fresh successful runs actually occur.**
+**Historical repair status:** it was safe to commit with remote recovery then unverified. The successful main/native runs recorded above now supersede that pending status; the original investigation remains historical evidence.
