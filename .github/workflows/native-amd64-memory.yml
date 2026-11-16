@@ -21,10 +21,16 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      DIAGNOSTICS: ${{ runner.temp }}/native-memory-diagnostics
-      OWNERSHIP: ${{ runner.temp }}/native-memory-owner.json
     steps:
+      # runner context is unavailable in job-level env; resolve paths on the runner.
+      - name: Initialize diagnostic and ownership paths
+        timeout-minutes: 1
+        run: |
+          printf '%s\n' "DIAGNOSTICS=$RUNNER_TEMP/native-memory-diagnostics" >> "$GITHUB_ENV"
+          printf '%s\n' "OWNERSHIP=$RUNNER_TEMP/native-memory-owner.json" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/native-memory-diagnostics"
+          printf '%s\n' '{"verdict":"UNVERIFIED","stage":"initialized"}' \
+            > "$RUNNER_TEMP/native-memory-diagnostics/initialization.json"
       - timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

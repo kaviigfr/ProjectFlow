@@ -100,3 +100,44 @@ gh workflow run native-amd64-memory.yml --ref main \
 **Blockers:** actual native Actions execution, a successful same-commit unexpired CI artifact, sufficient included runner quota and measured memory headroom. Hosted PostgreSQL/Auth/tenant/HTTPS/email/backup/operations gates remain independent and pending even if this workflow eventually passes. This is not permission to deploy to Render, Vercel or Supabase.
 
 **Safe to commit the scoped workflow/harness/documentation: YES, as preparation. Native memory verdict: UNVERIFIED until the actual run.**
+
+## CI blocker investigation — commit `5014360`
+
+Read-only remote evidence: [main CI run 43716279035](https://github.com/kaviigfr/ProjectFlow/actions/runs/43716279035) and [native workflow validation run 43716277917](https://github.com/kaviigfr/ProjectFlow/actions/runs/43716277917), both at `50143609ec56073c6fcf2665fd6ca9011d521e79`. Backend and frontend jobs succeeded; the secret job failed and smoke was consequently skipped. No new run was triggered during this investigation.
+
+### Secret scan: two confirmed false positives
+
+Gitleaks **8.30.1**, the same checksum-pinned version used in CI, reproduced these findings. Historical source inspection established that each flagged line is deployment-security policy prose, not a credential assignment, issued token, private key or password. Candidate values are deliberately not repeated here.
+
+| Historical path | Commit | Rule / original line | Classification |
+| --- | --- | --- | --- |
+| `docs/PHASE-15C-hosting-validation.md` | `cb7482a7f4310537e17464e26e0330b66cbcc3a3` | `generic-api-key`, 76 | PostgreSQL TLS/certificate validation policy prose; false positive |
+| `docs/PHASE-15B-free-hosting.md` | `231df8213028a3999c36afb9a848ddf2bb775939` | `generic-api-key`, 136 | HTTPS/cookie/header verification policy prose; false positive |
+
+Added root `.gitleaksignore` entries containing only the exact two historical commit/file/rule/line fingerprints. No whole-file/path/rule exclusion, global allowlist, scanner severity change or history rewrite was introduced. Future/new matches in those files remain blocking. No real-secret finding was established by these two records; **rotation/revocation is not required for them**. This is not a claim that unrelated credentials outside the scan have been audited.
+
+Remote redacted logs confirm **43 commits scanned / two findings**. The local `--all` ref set has **41 reachable commits**, where the same two historical findings were reproduced before exclusions and zero remained afterward. The count/coverage difference was not resolved in this pass; no extra remote refs were fetched, and the local scan is not represented as inspection of all 43 CI commits. The unchanged CI command still scans all reachable refs with full checkout history and `--redact=100 --exit-code=1`.
+
+Post-fix local history scan exit **0**, zero findings. A generated, non-provider-issued high-entropy test value placed in a disposable copy of the same documentation path produced **one `generic-api-key` finding / exit 1**, demonstrating that the exact exclusions do not suppress future findings or disable the rule. The temporary fixture and redacted reports were erased; no raw finding value was printed or retained. An initial conventional example-pattern fixture was not detected and was replaced with the generated rule-specific enforcement fixture rather than claiming that example exercised the gate.
+
+### Native workflow: invalid expression context
+
+GitHub recorded failure before jobs executed: the native run's check suite had **zero check runs/jobs**, and `gh run view` identified a likely workflow-file issue. Its event is recorded as `push` for validation of the new file; this is not evidence that a normal native job ran on a push. The read-only run/check-suite APIs did **not** expose the detailed parser annotation. No remote parser message is invented here.
+
+The configuration defect is independently confirmed: `runner.temp` was referenced in `jobs.native-memory.env` (original lines 25–26), where `runner` is not an allowed context. The [official context-availability table](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability) permits it in steps but not job-level `env`. Checksum-verified **actionlint 1.7.12** reproduced both references as expression errors before the fix, explicitly reporting that the `runner` context is not allowed there. Structural YAML parsing alone had missed this semantic defect.
+
+Minimal fix: remove those two job-level values and initialize the same diagnostic/ownership paths from shell `$RUNNER_TEMP` in the first bounded runner step, exporting them through `$GITHUB_ENV`. Create the allowlisted diagnostic directory with a fixed UNVERIFIED initialization record so early failures have safe evidence. Step-level `${{ runner.temp }}` artifact paths remain valid. No permission/action-version, trigger, source-provenance, memory/JWT/API, 15% gate or cleanup-policy change was needed. All four pinned action commit IDs were confirmed to exist through read-only GitHub API calls.
+
+### Focused remediation verification
+
+- Before fix: actionlint exit **1**, exactly two illegal context references. After fix: **exit 0**, with no ignored expression errors. The local binary's official release SHA-256 was verified before execution; only optional external shellcheck/pyflakes integrations were disabled, with shell/Python syntax checked separately.
+- Complete workflow YAML, extracted Bash syntax, all step bounds, read-only permissions, manual-only/main-only behavior and always-run cleanup/upload policies: **PASS**.
+- Existing **16** provenance/memory/secret-safe-error/cleanup unit tests: **PASS**. Python syntax checks pass. No Docker, app process, browser or database was started.
+- Gitleaks exact history exclusions and new-match enforcement: **PASS** as scoped above. Existing `security-ci.yml` and all application/harness behavior remain unchanged.
+- `git diff --check`, changed-file secret checks and documentation link/fence checks: **PASS**.
+
+Files changed for this repair: `.gitleaksignore`, `.github/workflows/native-amd64-memory.yml`, and this report. No hosted resource, credential, GitHub setting or existing container was changed; no staging, commit, push or Actions trigger occurred.
+
+**Human next steps:** review the two exact false-positive exemptions and workflow diff, publish through normal approved Git operations, allow the existing main CI to finish successfully, then manually invoke native validation using that new same-commit run's unexpired artifact. Do not reuse failed run 43716279035 as provenance or dispatch against an older commit. No rotation/revocation or history rewrite is indicated by these false positives.
+
+**Safe to commit this repair: YES. Remote CI recovery and native memory remain UNVERIFIED until fresh successful runs actually occur.**
