@@ -14,6 +14,7 @@ import { NotificationBell } from "./notification-bell";
 import { TeamPanel } from "./team-panel";
 import { AppearanceSetting } from "./appearance-setting";
 import { ProjectsPanel } from "./projects-panel";
+import { TopbarClock } from "./topbar-clock";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: "overview" },
@@ -83,7 +84,7 @@ export function DashboardShell({ data, email, suggestedName, expired, view, init
           <summary aria-label="Toggle workspace navigation"><Icon name="menu" /></summary><div className="mobile-navigation-panel">{nav}</div>
         </details>
         <div className="dashboard-breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>{current.label}</strong></div>
-        <div className="topbar-actions">{selected && !expired && <NotificationBell key={`${selected.id}-${profile?.id || "unknown"}`} organizationId={selected.id} />}<span className="private-badge"><span className="status-dot" />Authenticated</span><LogoutButton /></div>
+        <div className="topbar-actions"><TopbarClock />{selected && !expired && <NotificationBell key={`${selected.id}-${profile?.id || "unknown"}`} organizationId={selected.id} />}<span className="private-badge"><span className="status-dot" />Authenticated</span><LogoutButton /></div>
       </header>
       <main id="workspace-main" className="dashboard-main" tabIndex={-1}>
         <div className="mobile-workspace">{/* Native select remains keyboard accessible on mobile. */}
