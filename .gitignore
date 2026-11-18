@@ -30,3 +30,22 @@ test-results/
 # Local infrastructure
 *.pem
 *.key
+
+# Local database backups, credential files and exported session state
+*.dump
+*.backup
+*.pgdump
+*.sql.gz
+*.sql.zst
+.pgpass
+.pg_service.conf
+credentials.json
+service-account*.json
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+.auth/
+backups/

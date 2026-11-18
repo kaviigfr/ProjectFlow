@@ -1,0 +1,80 @@
+[
+  {
+    "path": "licenses/Feather-MIT.txt",
+    "upstream": "https://raw.githubusercontent.com/feathericons/feather/v4.29.2/LICENSE",
+    "sha256": "308028e93fcf84972523cdf6e616f73168546b4953895f516d01287f16fe7bee"
+  },
+  {
+    "path": "licenses/Next-MIT.txt",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/license.md",
+    "sha256": "e4f76a7a19ef2989dd79339bd3abf8afcf1d6f065e5a10c76c19415ffd727eb3"
+  },
+  {
+    "path": "frontend/public/next.svg",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/packages/create-next-app/templates/app/ts/public/next.svg",
+    "sha256": "55995dfad6ecb4945a1e856ddca03c5e16aa5bf13fd21b4df6a74ae79357bcfc",
+    "byte_identical": true
+  },
+  {
+    "path": "frontend/public/vercel.svg",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/packages/create-next-app/templates/app/ts/public/vercel.svg",
+    "sha256": "f081337b2fee635b455b63275406a3e7f39d6a014e25ad90dab5a67e62a12ac4",
+    "byte_identical": true
+  },
+  {
+    "path": "frontend/public/file.svg",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/packages/create-next-app/templates/app/ts/public/file.svg",
+    "sha256": "2b67812c325c199a02536cdbeea0c593a72f707d323b72ee3e08dbab06753bd4",
+    "byte_identical": true
+  },
+  {
+    "path": "frontend/public/globe.svg",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/packages/create-next-app/templates/app/ts/public/globe.svg",
+    "sha256": "b614b9bf183925957661ac851498fe1d8029fd43a62fbfed86f9e2624a57e7cf",
+    "byte_identical": true
+  },
+  {
+    "path": "frontend/public/window.svg",
+    "upstream": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/packages/create-next-app/templates/app/ts/public/window.svg",
+    "sha256": "644768c4aaeb4767bce293344eeb0c125fb804a94d801440424072202d85e3a1",
+    "byte_identical": true
+  },
+  {
+    "path": "frontend/src/app/icon.svg",
+    "origin": "Original simple geometric SVG authored for the ProjectFlow release preparation",
+    "copyright": "Copyright (C) 2026 AMKGeethika",
+    "license": "AGPL-3.0-only",
+    "sha256": "7a5b6041002824e62d201d3b50fbaac8dc951bf589c13d8fcd1354fa0f819d07"
+  },
+  {
+    "path": "frontend/src/app/favicon.ico",
+    "status": "RESOLVED",
+    "first_commit": "a1469f704c813f1043d9f1b766cc1dd25d9aab80",
+    "git_blob": "af98450595e8b8efd9e505cddc5ed705b665a4d8",
+    "bytes": 15086,
+    "sha256": "c28fdd2a4f31e2dc64f653962286da5c82a4cdfc518b242d32812c624e9a19a4",
+    "package": "create-next-app@16.4.5",
+    "registry_tarball": "https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.5.tgz",
+    "integrity": "sha512-ZiHvczkURK7vdePzEKdpklxjQVAfrbjbZPiOcq1a12ocwl9i2WInbYwuxn0K19BVyvkT+uymJ0e6wJc9YAmn0w==",
+    "cache_integrity_verified": true,
+    "cached_registry_integrity_matches": true,
+    "license": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/vercel/next.js",
+      "directory": "packages/create-next-app"
+    },
+    "byte_identical": true,
+    "matching_template_paths": [
+      "package/dist/templates/app-tw/js/app/favicon.ico",
+      "package/dist/templates/app-tw/ts/app/favicon.ico",
+      "package/dist/templates/app/js/app/favicon.ico",
+      "package/dist/templates/app/ts/app/favicon.ico",
+      "package/dist/templates/default-tw/js/public/favicon.ico",
+      "package/dist/templates/default-tw/ts/public/favicon.ico",
+      "package/dist/templates/default/js/public/favicon.ico",
+      "package/dist/templates/default/ts/public/favicon.ico"
+    ],
+    "evidence_scope": "Read-only comparison with cached npm package and registry metadata; no new live registry attestation. Older release mismatches do not negate this exact match."
+  }
+]

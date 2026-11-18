@@ -4,7 +4,7 @@ Next.js App Router, TypeScript, Tailwind CSS, and Supabase Auth.
 
 ## Local setup
 
-1. Run `npm install` in `frontend`.
+1. Run `npm ci` in `frontend` (Node 24 is used by CI).
 2. Copy `.env.local.example` to `.env.local` and replace the Supabase URL and
    publishable-key placeholders with your project's public settings. Never use a
    service-role key, JWT signing secret, database password, or private key here.
