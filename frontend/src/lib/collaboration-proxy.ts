@@ -1,6 +1,6 @@
 import { isUuid } from "./projects.ts";
 import { collaborationError, object, parseActivity, parseComment, parseNotification, parsePage, validateCommentInput } from "./collaboration.ts";
-type Scope = { organizationId: string; projectId?: string; taskId?: string; resource: "comments" | "activity" | "notifications" | "unread-count"; commentId?: string; notificationId?: string };
+type Scope = { organizationId: string; projectId?: string; taskId?: string; resource: "comments" | "activity" | "notifications" | "unread-count" | "read-all"; commentId?: string; notificationId?: string };
 type Dependencies = { verifiedSession: () => Promise<{ user: { id: string }; accessToken: string } | null>; fetch: typeof fetch; apiUrl: string; siteUrl: string };
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 export async function proxyCollaboration(request: Request, scope: Scope, deps: Dependencies) {
@@ -10,7 +10,7 @@ export async function proxyCollaboration(request: Request, scope: Scope, deps: D
     const taskResource = resource === "comments" || resource === "activity";
     if (!isUuid(org) || (taskResource && (!projectId || !isUuid(projectId) || !taskId || !isUuid(taskId))) || (commentId !== undefined && !isUuid(commentId)) || (notificationId !== undefined && !isUuid(notificationId))) return fail(400);
     const method = request.method;
-    const allowed = resource === "activity" || resource === "unread-count" ? ["GET"] : resource === "notifications" ? notificationId ? ["PATCH"] : ["GET"] : commentId ? ["PATCH", "DELETE"] : ["GET", "POST"];
+    const allowed = resource === "read-all" ? ["PATCH"] : resource === "activity" || resource === "unread-count" ? ["GET"] : resource === "notifications" ? notificationId ? ["PATCH"] : ["GET"] : commentId ? ["PATCH", "DELETE"] : ["GET", "POST"];
     if (!allowed.includes(method)) return fail(405);
     if (method !== "GET" && (request.headers.get("origin") !== new URL(deps.siteUrl).origin || request.headers.get("sec-fetch-site") === "cross-site")) return fail(403);
     const query = new URL(request.url).searchParams, params = new URLSearchParams();
@@ -28,11 +28,11 @@ export async function proxyCollaboration(request: Request, scope: Scope, deps: D
       let raw: unknown; try { raw = await request.json(); } catch { return fail(400); }
       const input = validateCommentInput(raw, method === "POST"); if (!input) return fail(400); body = JSON.stringify(input);
     }
-    const path = taskResource ? `/projects/${projectId}/tasks/${taskId}/${resource}${commentId ? `/${commentId}` : ""}` : `/notifications${resource === "unread-count" ? "/unread-count" : notificationId ? `/${notificationId}/read` : ""}`;
+    const path = taskResource ? `/projects/${projectId}/tasks/${taskId}/${resource}${commentId ? `/${commentId}` : ""}` : `/notifications${resource === "read-all" ? "/read-all" : resource === "unread-count" ? "/unread-count" : notificationId ? `/${notificationId}/read` : ""}`;
     const response = await deps.fetch(`${deps.apiUrl.replace(/\/$/, "")}/api/v1/organizations/${org}${path}${params.size ? `?${params}` : ""}`, {
       method, headers: { Authorization: `Bearer ${session.accessToken}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body } : {}), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
     });
-    const expected = method === "POST" ? 201 : method === "DELETE" || notificationId ? 204 : 200;
+    const expected = method === "POST" ? 201 : method === "DELETE" || notificationId || resource === "read-all" ? 204 : 200;
     if (response.status !== expected) return fail([400, 401, 403, 404, 409, 410].includes(response.status) ? response.status : 502);
     if (expected === 204) return new Response(null, { status: 204, headers });
     const raw: unknown = await response.json();
