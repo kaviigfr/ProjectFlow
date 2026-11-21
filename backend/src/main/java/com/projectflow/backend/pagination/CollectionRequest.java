@@ -13,7 +13,7 @@ public record CollectionRequest(PageRequest page, String cursor, String query) {
             throw invalid();
         String q=values.getFirst("q");
         if(q!=null && (q.length()>100 || q.codePoints().anyMatch(Character::isISOControl))) throw invalid();
-        q=q==null?"":q.strip().toLowerCase(Locale.ROOT);
+        q=q==null?"":q.strip().replaceAll("[\\p{Z}\\s]+", " ").toLowerCase(Locale.ROOT);
         String cursor=values.getFirst("cursor");
         if(cursor!=null && !CursorCodec.isCanonicalToken(cursor)) throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_CURSOR","Pagination cursor is invalid for this request.");
         return new CollectionRequest(PageRequest.parse(values.getFirst("limit")),cursor,q);

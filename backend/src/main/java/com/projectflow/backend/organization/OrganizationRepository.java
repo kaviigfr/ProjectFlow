@@ -41,7 +41,7 @@ public class OrganizationRepository {
     public Members members(UUID org, CollectionRequest request) {
         var scope=new CursorScope("members",CursorScope.Order.NAME_ASC,Map.of("organization",org.toString(),"q",request.query()));
         var at=(CursorCodec.NamePosition)CursorCodec.decode(request.cursor(),scope);
-        String from=" FROM projectflow.organization_memberships m JOIN projectflow.app_users u ON u.id=m.user_id WHERE m.organization_id=? AND position(? in lower(u.full_name))>0";
+        String from=" FROM projectflow.organization_memberships m JOIN projectflow.app_users u ON u.id=m.user_id WHERE m.organization_id=? AND position(? in lower(regexp_replace(btrim(u.full_name), '[[:space:]]+', ' ', 'g')))>0";
         var args=new ArrayList<Object>(List.of(org,request.query()));String boundary="";
         if(at!=null){boundary=" AND (u.full_name,u.id)>(?,?)";args.add(at.name());args.add(at.id());}
         args.add(request.page().fetchLimit());

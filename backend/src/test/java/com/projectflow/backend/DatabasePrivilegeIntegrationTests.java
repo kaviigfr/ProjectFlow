@@ -132,9 +132,9 @@ class DatabasePrivilegeIntegrationTests {
         }
         assertEquals(7,jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema='projectflow' AND table_name IN ('organizations','projects','tasks','organization_invitations','invitation_delivery_outbox','invitation_outbox_nonces','app_users')",Integer.class));
     }
-    @Test void migrationOwnerAppliedV1ThroughV7WithoutSuperuserAndRuntimeCannotMigrate() throws Exception {
+    @Test void migrationOwnerAppliedV1ThroughV10WithoutSuperuserAndRuntimeCannotMigrate() throws Exception {
         try(var connection=migrator()) {
-            assertEquals(7,number(connection,"SELECT count(*) FROM projectflow.flyway_schema_history WHERE success AND version IS NOT NULL"));
+            assertEquals(10,number(connection,"SELECT count(*) FROM projectflow.flyway_schema_history WHERE success AND version IS NOT NULL"));
             assertEquals(0,number(connection,"SELECT count(*) FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls)"));
             try(var sql=connection.createStatement()) {
                 sql.execute("CREATE TABLE projectflow.migration_probe(id int)");sql.execute("ALTER TABLE projectflow.migration_probe ADD COLUMN extra int");sql.execute("DROP TABLE projectflow.migration_probe");
