@@ -60,6 +60,8 @@ class Es256AuthenticationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.task.MyTasksService myTasksService;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.activity.OrganizationActivityService organizationActivityService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.chat.ChatRepository chatRepository;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.chat.ChatEvents chatEvents;
