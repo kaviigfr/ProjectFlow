@@ -58,6 +58,8 @@ class BackendApplicationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.chat.ChatService chatService;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.task.MyTasksService myTasksService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.chat.ChatRepository chatRepository;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.chat.ChatEvents chatEvents;
