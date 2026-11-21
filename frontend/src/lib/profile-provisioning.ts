@@ -7,8 +7,8 @@ type Dependencies = {
 };
 
 const headers = { "Cache-Control": "private, no-store" };
-function error(status: number, message: string) {
-  return Response.json({ error: message }, { status, headers });
+function error(status: number, message: string, code?: string) {
+  return Response.json({ error: message, ...(code ? { code } : {}) }, { status, headers });
 }
 
 // Called only by the server route. Dependencies let tests use in-memory fakes,
@@ -50,7 +50,14 @@ export async function provisionProfile(request: Request, dependencies: Dependenc
     // Never forward upstream text, headers, tokens, or provider diagnostics.
     if (response.status === 401) return error(401, "The API could not verify your session. Please sign in again.");
     if (response.status === 400) return error(400, "The API rejected the full name. Use a nonblank name of at most 150 characters.");
-    if (response.status === 409) return error(409, "The profile request conflicts with existing account data.");
+    if (response.status === 409) {
+      let code: unknown;
+      try { code = (await response.json())?.code; } catch { /* Preserve generic conflict for unknown upstream responses. */ }
+      if (code === "PROFILE_IDENTITY_CONFLICT") return error(409,
+        "Your account could not be linked to the application database. Contact support; changing your name will not resolve this.",
+        "PROFILE_IDENTITY_CONFLICT");
+      return error(409, "The profile request conflicts with existing account data.");
+    }
     if (response.status !== 200) return error(502, "The API could not complete the profile request.");
     const data: unknown = await response.json();
     if (!data || typeof data !== "object" || !("id" in data) || data.id !== session.user.id

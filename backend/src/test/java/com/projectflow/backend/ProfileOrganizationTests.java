@@ -162,7 +162,7 @@ class ProfileOrganizationTests {
         mvc.perform(post("/api/v1/users/me").with(as(UUID.randomUUID())).contentType("application/json")
                 .content("{\"fullName\":\"Missing Auth User\"}"))
                 .andExpect(status().isConflict())
-                .andExpect(content().json("{\"code\":\"DATA_CONFLICT\",\"message\":\"The request conflicts with existing data.\"}"));
+                .andExpect(content().json("{\"code\":\"PROFILE_IDENTITY_CONFLICT\",\"message\":\"The authenticated account could not be linked to the application database. Contact support.\"}"));
     }
     @Test void concurrentProvisioningKeepsOneUnchangedProfile() throws Exception {
         var gate = new java.util.concurrent.CyclicBarrier(2);

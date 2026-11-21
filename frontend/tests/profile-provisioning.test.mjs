@@ -97,3 +97,15 @@ test("network and session failures are sanitized; no automatic retries", async (
   assert.equal((await provisionProfile(request(), failingSession)).status, 502);
   assert.equal(calls.length, 0);
 });
+
+test("known profile identity conflict is actionable but remains HTTP 409 and strips upstream detail", async () => {
+  const {deps}=setup({fetch:async()=>Response.json({code:'PROFILE_IDENTITY_CONFLICT',message:marker,id:marker},{status:409})});
+  const response=await provisionProfile(request(),deps);assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{code:'PROFILE_IDENTITY_CONFLICT',error:'Your account could not be linked to the application database. Contact support; changing your name will not resolve this.'});
+});
+test("unknown or malformed conflicts remain generic instead of being mislabeled as missing Auth", async () => {
+  for (const body of [{code:'DATA_CONFLICT',message:marker},{code:marker},null]) {
+    const {deps}=setup({fetch:async()=>Response.json(body,{status:409})});const response=await provisionProfile(request(),deps);
+    assert.equal(response.status,409);assert.deepEqual(await response.json(),{error:'The profile request conflicts with existing account data.'});
+  }
+});

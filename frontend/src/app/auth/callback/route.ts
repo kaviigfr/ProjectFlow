@@ -1,23 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { invitationDestination } from "@/lib/invitation-flow";
+import { authSiteOrigin, confirmationDestination } from "@/lib/auth-flow";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function GET(request: NextRequest) {
-  const code = request.nextUrl.searchParams.get("code");
-  if (code) {
-    try {
-      const supabase = await createSupabaseServerClient({ writable: true });
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error) {
-        const response = NextResponse.redirect(new URL(invitationDestination(request.nextUrl.searchParams.get("next")), request.url));
-        response.headers.set("Cache-Control", "private, no-store");
-        response.headers.set("Referrer-Policy", "no-referrer");
-        return response;
-      }
-    } catch { /* Present a safe message below. */ }
-  }
-  const response = NextResponse.redirect(new URL((request.nextUrl.searchParams.get("next") === "invitation" ? "/login?confirmation=failed&next=invitation" : "/login?confirmation=failed"), request.url));
-  response.headers.set("Cache-Control", "private, no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
+  const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
+  let origin: string;
+  try { origin = authSiteOrigin(process.env.NEXT_PUBLIC_SITE_URL, process.env.NODE_ENV === "production"); }
+  catch { return NextResponse.json({ error: "Authentication is unavailable. Please try again later." }, { status: 503, headers }); }
+  // Do not exchange codes delivered to an unexpected frontend origin.
+  const path = request.nextUrl.origin === origin
+    ? await confirmationDestination(request.nextUrl, () => createSupabaseServerClient({ writable: true }))
+    : "/login?confirmation=failed";
+  return NextResponse.redirect(new URL(path, origin), { headers });
 }

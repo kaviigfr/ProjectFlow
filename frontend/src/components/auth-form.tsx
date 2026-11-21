@@ -31,7 +31,7 @@ export function AuthForm({ mode, configured, confirmationFailed = false, continu
           {state.message && <p role="status" className="rounded-xl border auth-success p-4 text-sm leading-relaxed">{state.message}</p>}
         </div>
       </form>
-      {register && <p className="mt-5 text-sm leading-relaxed auth-muted">If email confirmation is enabled, check your inbox before signing in. If it is disabled, you will go straight to your dashboard.</p>}
+      {register && <p className="mt-5 text-sm leading-relaxed auth-muted">If asked to confirm your email, open the link in the same browser used to register. Check your spam folder if needed.</p>}
       <p className="mt-8 text-center text-sm auth-muted">{register ? "Already have an account?" : "New to ProjectFlow?"} <Link className="text-link" href={`${register ? "/login" : "/register"}${continueInvitation ? "?next=invitation" : ""}`}>{register ? "Sign in" : "Create an account"}</Link></p>
     </>
   );
