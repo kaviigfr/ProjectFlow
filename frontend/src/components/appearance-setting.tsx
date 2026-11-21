@@ -39,7 +39,7 @@ const labels = { dark: "Dark", light: "Light", system: "System" };
 const descriptions = { dark: "Quiet contrast, familiar focus.", light: "A clear, brighter workspace.", system: "Follow your device’s appearance." };
 export function AppearanceSetting() {
   const theme = useSyncExternalStore(subscribe, () => preference, () => "dark" as Theme);
-  return <section className="dashboard-card appearance-card">
+  return <section id="appearance" className="dashboard-card appearance-card">
     <span className="section-overline">MAKE IT YOURS</span><h2>Appearance</h2>
     <p className="muted-copy" id="appearance-help">Choose how ProjectFlow looks on this browser. System follows your device automatically.</p>
     <fieldset className="appearance-options" aria-describedby="appearance-help">

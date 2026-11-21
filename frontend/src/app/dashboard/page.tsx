@@ -16,7 +16,7 @@ async function ProtectedDashboard({ searchParams }: { searchParams: Promise<{ vi
   // An expired/rejected backend token is not an empty workspace.
   const expired = data.profile.status === "unauthorized" || data.organizations.status === "unauthorized";
   const metadataName: unknown = session.user.user_metadata?.full_name;
-  return <DashboardShell data={data} email={session.user.email || "Signed-in account"}
+  return <DashboardShell sessionUserId={session.user.id} data={data} email={session.user.email || "Signed-in account"}
     suggestedName={typeof metadataName === "string" ? metadataName.slice(0, 150) : ""}
     expired={expired} view={query.view || "overview"} initialOrganizationId={query.organizationId} initialProjectId={query.projectId} initialTaskId={query.taskId} />;
 }
