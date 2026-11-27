@@ -373,7 +373,10 @@ def main():
         migration_env = {**env, "DB_URL": jdbc, "DB_USERNAME": "spike_migration", "DB_PASSWORD": passwords["migration"]}
         execute(["java", "--class-path", cp, str(migrate)], child_env=migration_env, timeout=60)
         sql("GRANT USAGE ON SCHEMA projectflow TO spike_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA projectflow TO spike_runtime; REVOKE ALL ON projectflow.flyway_schema_history FROM spike_runtime;")
-        if sql("SELECT count(*) FROM projectflow.flyway_schema_history WHERE success;", scalar=True) != "7":
+        inventory = sql(
+            "SELECT string_agg(version || ':' || success::text, ',' ORDER BY installed_rank) "
+            "FROM projectflow.flyway_schema_history WHERE version IS NOT NULL;", scalar=True)
+        if inventory != ",".join(f"{version}:true" for version in range(1, 11)):
             raise RuntimeError("Migration inventory mismatch")
         if sql("SELECT current_user='spike_runtime' AND NOT has_schema_privilege(current_user,'projectflow','CREATE') AND NOT has_schema_privilege(current_user,'public','CREATE') AND NOT pg_has_role(current_user,'spike_migration','MEMBER') AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls) FROM pg_roles WHERE rolname=current_user;", "spike_runtime", True) != "t":
             raise RuntimeError("Restricted runtime guard failed")
