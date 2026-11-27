@@ -7,14 +7,25 @@ export const RECOVERY_TTL = 600;
 export const recoveryHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 export type RecoveryConfig = { enabled: boolean; secret: string; origin: string };
 export function recoveryConfig(env: Record<string, string | undefined>): RecoveryConfig {
-  const isolated = env.NODE_ENV === "development"
-    && env.NEXT_PUBLIC_SITE_URL === RECOVERY_ORIGIN && env.NEXT_PUBLIC_SUPABASE_URL === "http://localhost:58000"
-    && env.NEXT_PUBLIC_API_URL === "http://127.0.0.1:58080";
-  const origin = isolated ? RECOVERY_ORIGIN : httpsOrigin(env.NEXT_PUBLIC_SITE_URL);
+  const localOrigin = env.LOCAL_PASSWORD_RECOVERY_SITE_URL ?? RECOVERY_ORIGIN;
+  const isolated = env.NODE_ENV === "development" && loopbackOrigin(localOrigin)
+    && env.NEXT_PUBLIC_SITE_URL === localOrigin
+    && (env.LOCAL_PASSWORD_RECOVERY_SITE_URL
+      ? loopbackOrigin(env.NEXT_PUBLIC_SUPABASE_URL) && loopbackOrigin(env.NEXT_PUBLIC_API_URL)
+      : env.NEXT_PUBLIC_SUPABASE_URL === "http://localhost:58000" && env.NEXT_PUBLIC_API_URL === "http://127.0.0.1:58080");
+  const origin = isolated ? localOrigin : httpsOrigin(env.NEXT_PUBLIC_SITE_URL);
   const hosted = env.NODE_ENV === "production" && !!origin && !!httpsOrigin(env.NEXT_PUBLIC_SUPABASE_URL);
   const enabledFlag = hosted ? env.PASSWORD_RECOVERY_ENABLED : env.LOCAL_PASSWORD_RECOVERY_ENABLED;
   const secret = (hosted ? env.PASSWORD_RECOVERY_SECRET : env.LOCAL_PASSWORD_RECOVERY_SECRET) ?? "";
   return { enabled: (isolated || hosted) && enabledFlag === "true" && /^[a-f0-9]{64}$/.test(secret), secret, origin };
+}
+
+function loopbackOrigin(value: string | undefined): boolean {
+  try {
+    const url = new URL(value ?? "");
+    return value === url.origin && url.protocol === "http:" && !!url.port
+      && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  } catch { return false; }
 }
 
 function httpsOrigin(value: string | undefined): string {

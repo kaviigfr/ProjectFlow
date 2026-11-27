@@ -147,3 +147,16 @@ test('hosted recovery is opt-in, requires HTTPS origins, and uses secure cookies
  const reply = await callback(new Request(origin + RECOVERY_CALLBACK_PATH + '?code=test-recovery-code'), f.deps);
  assert.equal(reply.headers.get('location'), origin + '/set-new-password');
 });
+
+test("separate local acceptance ports require an explicit loopback site origin", () => {
+ const site = 'http://localhost:37430';
+ const isolated = { ...env(), LOCAL_PASSWORD_RECOVERY_SITE_URL: site, NEXT_PUBLIC_SITE_URL: site,
+  NEXT_PUBLIC_SUPABASE_URL: 'http://localhost:37440', NEXT_PUBLIC_API_URL: 'http://127.0.0.1:37480' };
+ assert.equal(recoveryConfig(isolated).origin, site);
+ assert.equal(recoveryConfig(isolated).enabled, true);
+ for (const override of [{ LOCAL_PASSWORD_RECOVERY_SITE_URL: undefined },
+  { NEXT_PUBLIC_SUPABASE_URL: 'https://hosted.example.test' },
+  { NEXT_PUBLIC_API_URL: 'http://127.0.0.1:37480/extra' }]) {
+  assert.equal(recoveryConfig({ ...isolated, ...override }).enabled, false);
+ }
+});

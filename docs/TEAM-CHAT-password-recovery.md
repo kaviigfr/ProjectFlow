@@ -21,7 +21,10 @@ Use the existing isolated topology with site `http://localhost:53000`, Auth
 `http://localhost:58000`, and API `http://127.0.0.1:58080`. Use
 `LOCAL_PASSWORD_RECOVERY_ENABLED=true`, a dedicated server-only 64-hex-character
 `LOCAL_PASSWORD_RECOVERY_SECRET`, the exact callback in the Auth allowlist, and
-Mailpit. Existing service snapshots need an approved source sync and isolated
+Mailpit. For a second disposable stack, set `LOCAL_PASSWORD_RECOVERY_SITE_URL`
+to the exact new loopback frontend origin. The configured site, Auth, and API
+origins must all be HTTP loopback origins with explicit ports. Add the new
+recovery callback to that stack’s Auth allowlist. Existing service snapshots need an approved source sync and isolated
 restart before they can exercise this revision.
 
 ## Hosted production
