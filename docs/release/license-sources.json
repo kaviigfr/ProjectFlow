@@ -1,0 +1,33 @@
+[
+  {
+    "path": "LICENSE",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/AGPL-3.0-only.txt",
+    "sha256": "d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee"
+  },
+  {
+    "path": "licenses/Apache-2.0.txt",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/Apache-2.0.txt",
+    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+  },
+  {
+    "path": "licenses/maven-wrapper-NOTICE.txt",
+    "source": "https://raw.githubusercontent.com/apache/maven-wrapper/maven-wrapper-3.3.4/NOTICE",
+    "sha256": "706530c7c8baaa8dd4b37f3f12c87042c73b9d53051a0197770373516d85ec0f"
+  },
+  {
+    "path": "licenses/Feather-MIT.txt",
+    "source": "https://raw.githubusercontent.com/feathericons/feather/v4.29.2/LICENSE",
+    "sha256": "308028e93fcf84972523cdf6e616f73168546b4953895f516d01287f16fe7bee"
+  },
+  {
+    "path": "licenses/Next-MIT.txt",
+    "source": "https://raw.githubusercontent.com/vercel/next.js/v15.0.0/license.md",
+    "sha256": "e4f76a7a19ef2989dd79339bd3abf8afcf1d6f065e5a10c76c19415ffd727eb3"
+  },
+  {
+    "path": "licenses/Next-2025-MIT.txt",
+    "source": "npm:next@16.4.6/license.md",
+    "upstream_reference": "https://github.com/vercel/next.js/blob/canary/license.md",
+    "sha256": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224"
+  }
+]

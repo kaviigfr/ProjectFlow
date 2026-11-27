@@ -1,4 +1,8 @@
 "use client";
+
+// Includes Feather-style icon geometry; conservative upstream attribution is in
+// THIRD_PARTY_NOTICES.md and licenses/Feather-MIT.txt.
+
 import { useEffect, useRef, useState } from "react";
 import { collaborationError, object, parseNotification, parsePage, type Notification, type Page } from "@/lib/collaboration";
 import { useMessagingEvents } from "./use-messaging-events";
