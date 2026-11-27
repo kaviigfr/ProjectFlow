@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifiedSession } from "@/lib/auth";
-import { provisionProfile } from "@/lib/profile-provisioning";
+import { provisionProfile, updateProfile } from "@/lib/profile-provisioning";
 
 const headers = { "Cache-Control": "private, no-store" };
 
@@ -29,12 +29,19 @@ export async function GET() {
   }
 }
 
-// Explicit POST only: loading the dashboard or calling GET never provisions a profile.
-export async function POST(request: Request) {
-  return provisionProfile(request, {
+function profileDependencies() {
+  return {
     verifiedSession,
     fetch,
     siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
     apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080",
-  });
+  };
+}
+
+export async function POST(request: Request) {
+  return provisionProfile(request, profileDependencies());
+}
+
+export async function PATCH(request: Request) {
+  return updateProfile(request, profileDependencies());
 }

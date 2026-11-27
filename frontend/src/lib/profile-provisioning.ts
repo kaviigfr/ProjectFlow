@@ -13,7 +13,15 @@ function error(status: number, message: string, code?: string) {
 
 // Called only by the server route. Dependencies let tests use in-memory fakes,
 // so testing this handler never requires live credentials or database writes.
-export async function provisionProfile(request: Request, dependencies: Dependencies) {
+export function provisionProfile(request: Request, dependencies: Dependencies) {
+  return writeProfile(request, dependencies, "POST");
+}
+
+export function updateProfile(request: Request, dependencies: Dependencies) {
+  return writeProfile(request, dependencies, "PATCH");
+}
+
+async function writeProfile(request: Request, dependencies: Dependencies, method: "POST" | "PATCH") {
   try {
     const origin = request.headers.get("origin");
     if (origin !== new URL(dependencies.siteUrl).origin
@@ -36,8 +44,8 @@ export async function provisionProfile(request: Request, dependencies: Dependenc
       return error(400, "Full name must be nonblank and at most 150 characters. Send only fullName.");
     }
 
-    const response = await dependencies.fetch(`${dependencies.apiUrl.replace(/\/$/, "")}/api/v1/users/me`, {
-      method: "POST",
+    const response = await dependencies.fetch(`${dependencies.apiUrl.replace(/\/$/, "")}/api/v1/users/me${method === "PATCH" ? "/profile" : ""}`, {
+      method,
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
         "Content-Type": "application/json",
@@ -50,6 +58,7 @@ export async function provisionProfile(request: Request, dependencies: Dependenc
     // Never forward upstream text, headers, tokens, or provider diagnostics.
     if (response.status === 401) return error(401, "The API could not verify your session. Please sign in again.");
     if (response.status === 400) return error(400, "The API rejected the full name. Use a nonblank name of at most 150 characters.");
+    if (method === "PATCH" && response.status === 404) return error(404, "Create your application profile before editing it.");
     if (response.status === 409) {
       let code: unknown;
       try { code = (await response.json())?.code; } catch { /* Preserve generic conflict for unknown upstream responses. */ }
@@ -70,6 +79,6 @@ export async function provisionProfile(request: Request, dependencies: Dependenc
       id: data.id, fullName: data.fullName, createdAt: data.createdAt, updatedAt: data.updatedAt,
     }, { headers });
   } catch {
-    return error(502, "Could not complete the profile request. It may have succeeded; retrying preserves an existing profile.");
+    return error(502, "Could not complete the profile request. Refresh to check your profile before retrying.");
   }
 }

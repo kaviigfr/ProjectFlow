@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { provisionProfile } from "../src/lib/profile-provisioning.ts";
+import { provisionProfile, updateProfile } from "../src/lib/profile-provisioning.ts";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const profile = { id, fullName: "Example Person", createdAt: "2026-11-10T00:00:00Z", updatedAt: "2026-11-10T00:00:00Z" };
@@ -108,4 +108,18 @@ test("unknown or malformed conflicts remain generic instead of being mislabeled 
     const {deps}=setup({fetch:async()=>Response.json(body,{status:409})});const response=await provisionProfile(request(),deps);
     assert.equal(response.status,409);assert.deepEqual(await response.json(),{error:'The profile request conflicts with existing account data.'});
   }
+});
+
+test("profile updates use the authenticated self endpoint and reject target fields", async () => {
+  const { deps, calls } = setup();
+  const patch = body => new Request(request(body), { method: "PATCH" });
+  assert.equal((await updateProfile(patch({ fullName: "Edited Name", id: "other" }), deps)).status, 400);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await (await updateProfile(patch({ fullName: "Edited Name" }), deps)).json(), profile);
+  assert.equal(calls[0][0], "http://localhost:8080/api/v1/users/me/profile");
+  assert.equal(calls[0][1].method, "PATCH");
+  assert.equal(calls[0][1].headers.Authorization, `Bearer ${marker}`);
+  assert.equal((await updateProfile(patch({ fullName: "Edited Name" }), {
+    ...deps, fetch: async () => new Response(null, { status: 404 }),
+  })).status, 404);
 });

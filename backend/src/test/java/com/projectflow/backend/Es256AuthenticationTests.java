@@ -116,6 +116,25 @@ class Es256AuthenticationTests {
                 .andExpect(cookie().doesNotExist("JSESSIONID"));
         mvc.perform(get("/api/v1/users/me")).andExpect(status().isUnauthorized());
     }
+    @Test void profileUpdateRequiresAuthenticationAndUsesOnlyTheTokenSubject() throws Exception {
+        String path = "/api/v1/users/me/profile";
+        String auth = "Bearer " + token(KEY, ISSUER, "authenticated", USER, Instant.now().plusSeconds(300), null);
+        mvc.perform(patch(path).contentType("application/json").content("""
+                {"fullName":"New Name"}
+                """)).andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).header("Authorization", auth).contentType("application/json").content("""
+                {"fullName":" "}
+                """)).andExpect(status().isBadRequest());
+        var id = UUID.fromString(USER);
+        var timestamp = java.time.OffsetDateTime.now();
+        org.mockito.Mockito.when(users.updateDisplayName(id, "New Name"))
+                .thenReturn(new com.projectflow.backend.user.UserProfile(id, "New Name", timestamp, timestamp));
+        mvc.perform(patch(path).header("Authorization", auth).contentType("application/json").content("""
+                {"fullName":"New Name"}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("New Name"));
+        org.mockito.Mockito.verify(users).updateDisplayName(id, "New Name");
+    }
+
     @Test void invalidSignatureIsRejected() throws Exception {
         rejected(token(new ECKeyGenerator(Curve.P_256).generate(), ISSUER, "authenticated", USER,
                 Instant.now().plusSeconds(300), null));
