@@ -134,7 +134,11 @@ def run(manifest, output):
         checkpoint(stage)
         command(['java', '--class-path', str(libs / '*'), str(source), str(ROOT / 'backend/src/main/resources/db/migration')], env={**os.environ, 'MIGRATE_URL': 'jdbc:postgresql://127.0.0.1:' + port + '/postgres?sslmode=verify-full&sslrootcert=' + str(W / 'ca.crt'), 'MIGRATE_PASSWORD': migrator}, timeout=60)
         sql('GRANT USAGE ON SCHEMA projectflow TO pf_runtime;GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA projectflow TO pf_runtime;REVOKE ALL ON projectflow.flyway_schema_history FROM pf_runtime;')
-        report['checks']['sevenMigrations'] = sql('SELECT count(*) FROM projectflow.flyway_schema_history WHERE success;') == '7'
+        inventory = sql(
+            "SELECT string_agg(version || ':' || success::text, ',' ORDER BY installed_rank) "
+            "FROM projectflow.flyway_schema_history WHERE version IS NOT NULL;")
+        report['checks']['v1ToV10Migrations'] = inventory == ','.join(
+            f'{version}:true' for version in range(1, 11))
         report['checks']['runtimeNoAuthSelect'] = sql("SELECT NOT has_any_column_privilege('pf_runtime','auth.users','SELECT');") == 't'
         report['checks']['runtimeRestricted'] = sql("SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls) AND NOT has_schema_privilege('pf_runtime','projectflow','CREATE') AND NOT pg_has_role('pf_runtime','pf_migrator','MEMBER') FROM pg_roles WHERE rolname='pf_runtime';") == 't'
         pub = W / 'public'

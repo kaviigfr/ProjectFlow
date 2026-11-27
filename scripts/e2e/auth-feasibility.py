@@ -393,7 +393,7 @@ def main():
         status, identity = request(backend_origin + "/api/v1/users/me", headers={"Authorization": "Bearer " + session["access_token"]})
         if status != 200 or identity.get("id") != user_id:
             raise RuntimeError("Spring did not validate real local identity")
-        report["checks"].update(springRealTokenIdentity=True, springAnonymousDenied=True, restrictedRuntime=True, sevenMigrations=True)
+        report["checks"].update(springRealTokenIdentity=True, springAnonymousDenied=True, restrictedRuntime=True, v1ToV10Migrations=True)
         stage = "next-real-browser"
         next_env = {**env, "NEXT_PUBLIC_SITE_URL": site, "NEXT_PUBLIC_API_URL": backend_origin, "NEXT_PUBLIC_SUPABASE_URL": gateway, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": keys["anon"]}
         launch(["node", str(frontend / "node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", str(frontend_port)], next_env, frontend, "next.log")

@@ -74,7 +74,7 @@ def memory_verdict(report):
         return 'FAIL'
     if samples and max(s['peakBytes'] for s in samples) * 100 > LIMIT * 85:
         return 'FAIL'
-    required = {'sevenMigrations', 'runtimeNoAuthSelect', 'runtimeRestricted', 'health',
+    required = {'v1ToV10Migrations', 'runtimeNoAuthSelect', 'runtimeRestricted', 'health',
                 'invalidSignature401', 'anonymous401', 'expired401', 'wrongAudience401',
                 'identity200', 'profile200', 'organization201', 'organizationRead200',
                 'persistedOrganization', 'effectiveLimits', 'nonRootAMD64', 'launchPolicy', 'idleHealth'}
