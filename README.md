@@ -38,11 +38,18 @@ workflows, and collaboration.
 
 ## Architecture
 
-Modular Monolith with REST APIs.
+Next.js serves the workspace and proxies authenticated requests to the Spring
+Boot API. Supabase Auth issues user tokens. Spring verifies those tokens and
+scopes access by organization membership and role. PostgreSQL stores tasks,
+sprints, collaboration, messaging and notifications. The messaging stream
+invalidates browser data, and authorized REST requests retrieve current state.
+
+See [installation, migration and deployment](docs/release/INSTALLATION.md)
+and [release notes](docs/release/RELEASE-NOTES.md).
 
 ## Status
 
-Under active development.
+ProjectFlow 1.0.0 release candidate for source distribution. Hosted production deployment requires separate staging and operational verification.
 
 ## License
 
@@ -76,8 +83,7 @@ database: application user foreign keys reference genuine `auth.users` records.
 An arbitrary external Auth project paired with an unrelated local database is
 not a working setup. Use the documented disposable harness for automated tests;
 do not fabricate Auth rows or remove foreign keys to work around this requirement.
-This source baseline excludes the uncommitted persistent team-chat environment
-and password-recovery feature.
+The source release includes team messaging and optional password recovery. Private acceptance infrastructure and evidence are excluded.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [SECURITY.md](SECURITY.md)
 for safe vulnerability reporting. Hosted configuration, backups, invitation

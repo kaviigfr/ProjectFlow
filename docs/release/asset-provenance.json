@@ -76,5 +76,12 @@
       "package/dist/templates/default/ts/public/favicon.ico"
     ],
     "evidence_scope": "Read-only comparison with cached npm package and registry metadata; no new live registry attestation. Older release mismatches do not negate this exact match."
+  },
+  {
+    "path": "frontend/src/components/icons/messaging-icon.tsx",
+    "origin": "Adapted Lucide inline icon geometry with inherited Feather notices",
+    "upstream": "https://github.com/lucide-icons/lucide",
+    "license_notice": "frontend/src/components/icons/LUCIDE-LICENSE.txt",
+    "sha256": "d37f7d3cc61916cb21deb9fd21308ee47b03a735974970af59bd9c2086af8bdc"
   }
 ]

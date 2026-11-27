@@ -29,5 +29,10 @@
     "source": "npm:next@16.4.6/license.md",
     "upstream_reference": "https://github.com/vercel/next.js/blob/canary/license.md",
     "sha256": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224"
+  },
+  {
+    "path": "frontend/src/components/icons/LUCIDE-LICENSE.txt",
+    "source": "https://github.com/lucide-icons/lucide/blob/main/LICENSE",
+    "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
   }
 ]

@@ -2,9 +2,9 @@
 
 Copyright (C) 2026 AMKGeethika
 
-Prepared on `chore/agpl-public-release` from committed baseline `a779a21` in the
-isolated release worktree. Uncommitted team-chat and password-recovery work is
-excluded. No Git history is rewritten.
+The release candidate integrates the AGPL preparation with the validated
+development branch. Both histories are preserved. Private fixture configuration,
+credentials, dumps and raw test artifacts are excluded.
 
 ## Source-release decisions and checks
 
@@ -13,7 +13,7 @@ excluded. No Git history is rewritten.
 - [x] Include unmodified full AGPL text, project NOTICE and explicit version-3-only
   npm/Maven metadata; no blanket relabeling of third-party code.
 - [x] Preserve Apache Wrapper headers, license and upstream NOTICE.
-- [x] Preserve Next.js MIT notices for both 2024 and 2025 and Feather MIT notice.
+- [x] Preserve Next.js MIT notices for both 2024 and 2025 and the Feather MIT and Lucide ISC notices.
 - [x] Resolve historical favicon provenance against all eight cached
   create-next-app 16.4.5 template copies, with verified SHA-512 integrity.
 - [x] Remove unused starter SVGs; replace the active starter favicon with an
@@ -29,17 +29,15 @@ excluded. No Git history is rewritten.
 - [x] Source-only scope: no node_modules, .next, target, JAR, image layers, dumps
   or credentials included. Local build output remains ignored.
 
-**GO for source-only publication preparation.** No unresolved local source
-licensing/provenance or genuine-secret blocker is identified. A local commit is
-authorized; push/merge/visibility/publication remain separate manual actions.
-This conclusion does not certify hosted security or binary redistribution.
+Source publication remains subject to exact-revision CI, scoped artifact review
+and separate approval. Verify hosted readiness and binary distribution separately.
 
 ## Exact publication sequence — instructions only
 
 1. Review the release-preparation commit and full diff against current remote
    main, including any baseline commits. Confirm the intended branch/ref scope;
    changing visibility exposes every remote branch and retained public content.
-2. With separate approval, push only `chore/agpl-public-release` while the
+2. With separate approval, push only the reviewed candidate branch while the
    repository is still private, and open a PR targeting `main`. Do not force-push.
 3. Let normal PR CI run; require existing backend, frontend, history-secret and
    Chromium smoke jobs to pass on the proposed revision. Review any newer

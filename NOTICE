@@ -12,6 +12,9 @@ Feather icon geometry and historical Next.js starter assets retain their MIT
 notices in licenses/Feather-MIT.txt, licenses/Next-MIT.txt (2024),
 and licenses/Next-2025-MIT.txt (2025).
 
+Lucide messaging glyphs retain the ISC and inherited Feather MIT notices in
+frontend/src/components/icons/LUCIDE-LICENSE.txt.
+
 Dependencies and upstream assets retain their own copyrights and licenses.
 See THIRD_PARTY_NOTICES.md and docs/release/npm-license-inventory.json.
 This project notice adds no restrictions beyond the applicable licenses.
