@@ -20,7 +20,7 @@ test('full-height messaging sidebar preserves actions, refresh, connection truth
   if(url.endsWith('/channels')&&options.method==='POST'){const body=JSON.parse(options.body);window.created={...channel,id:'55555555-5555-4555-8555-555555555555',name:body.name,displayName:body.name};return Response.json(window.created,{status:201});}
   if(url.endsWith('/read'))return new Response(null,{status:204});
   if(url.includes('/messages'))return Response.json(Array.from({length:40},(_,i)=>({id:'88888888-8888-4888-8888-'+String(i+1).padStart(12,'0'),conversationId:url.split('/chats/')[1].split('/')[0],senderId:user,body:'A preserved conversation message '+(40-i),createdAt:new Date(Date.UTC(2026,10,17,8,40-i)).toISOString()})));
-  if(url.includes('/chats/')&&url.endsWith('/members'))return Response.json([{id:user,fullName:'You',role:'OWNER'}]);
+  if(url.includes('/chats/')&&url.endsWith('/members'))return Response.json([{id:user,fullName:'You',role:'OWNER'},{id:'66666666-6666-4666-8666-666666666666',fullName:'Taylor',role:'MEMBER'}]);
   if(url.includes('/projects'))return Response.json({items:[],nextCursor:null,totalCount:0});
   if(url.includes('/members'))return Response.json({items:[{id:user,fullName:'You',role:'OWNER'}],nextCursor:null,totalCount:1,memberCount:1,ownerCount:1,q:''});
   if(url.includes('browse=true'))return Response.json([{...channel,joined:window.general,canManage:window.general}]);
@@ -42,6 +42,14 @@ test('full-height messaging sidebar preserves actions, refresh, connection truth
  await until(()=>evaluate('document.querySelector(".messages-thread h3")?.textContent==="Design room"'),'channel creation action failed');
  await evaluate('document.querySelector(".messages-channel-menu summary").click()');await clickButton(evaluate,'Open General');await until(()=>evaluate('document.querySelector(".messages-thread h3")?.textContent==="General"'),'general action failed');
  await until(()=>evaluate('document.querySelectorAll(".message-bubble").length===40'),'history did not fill');
+ await evaluate('document.querySelector(".message-bubble details summary").click()');
+ await clickButton(evaluate,'Reply');
+ await command('Input.insertText',{text:'@Tay'});
+ await clickButton(evaluate,'Taylor',{prefix:true});
+ await until(()=>evaluate('document.querySelector(".messages-composer").textContent.includes("Mentioning: Taylor")'),'mention was not selected');
+ await clickButton(evaluate,'Cancel');
+ assert.equal(await evaluate('document.querySelector(".messages-composer").textContent.includes("Mentioning: Taylor")'),false);
+ await until(()=>evaluate('document.activeElement.tagName==="TEXTAREA"'),'cancel did not return focus to the composer');
  assert.equal(await evaluate('getComputedStyle(document.querySelector(".messages-history")).overflowY'),'auto');
  assert.equal(await evaluate('getComputedStyle(document.querySelector(".messages-directory")).overflowY'),'auto');
  const sidebarTop=await evaluate('document.querySelector(".messages-directory").scrollTop');await evaluate('document.querySelector(".messages-history").scrollTop=0');assert.equal(await evaluate('document.querySelector(".messages-directory").scrollTop'),sidebarTop);
