@@ -4,8 +4,8 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { authenticate, type AuthState } from "@/app/auth/actions";
 
-export function AuthForm({ mode, configured, confirmationFailed = false, continueInvitation = false }: {
-  mode: "login" | "register"; configured: boolean; confirmationFailed?: boolean; continueInvitation?: boolean;
+export function AuthForm({ mode, configured, confirmationFailed = false, continueInvitation = false, recoveryAvailable = false, passwordUpdated = false }: {
+  mode: "login" | "register"; configured: boolean; confirmationFailed?: boolean; continueInvitation?: boolean; recoveryAvailable?: boolean; passwordUpdated?: boolean;
 }) {
   const [state, action, pending] = useActionState(authenticate.bind(null, mode), {} as AuthState);
   const register = mode === "register";
@@ -16,6 +16,7 @@ export function AuthForm({ mode, configured, confirmationFailed = false, continu
       <p className="mb-8 mt-3 leading-relaxed auth-muted">{register ? "A fresh start for your next big idea." : "Sign in to your ProjectFlow workspace."}</p>
       {!configured && <p role="alert" className="notice mb-5">Authentication is not configured yet. Set the frontend environment variables to continue.</p>}
       {confirmationFailed && <p role="alert" className="notice mb-5">This confirmation link could not start a session. It may have expired or been opened in another browser. Try signing in if your email is confirmed.</p>}
+      {passwordUpdated && !register && <p role="status" className="auth-success mb-5">Password updated. Sign in with your new password.</p>}
       <form action={action} className="space-y-5" aria-busy={pending}>
         <input type="hidden" name="next" value={continueInvitation ? "invitation" : ""} />
         <fieldset disabled={pending || !configured} className="space-y-5 disabled:opacity-70">
@@ -31,6 +32,7 @@ export function AuthForm({ mode, configured, confirmationFailed = false, continu
           {state.message && <p role="status" className="rounded-xl border auth-success p-4 text-sm leading-relaxed">{state.message}</p>}
         </div>
       </form>
+      {!register && recoveryAvailable && <p className="mt-5 text-sm auth-muted"><Link className="text-link" href="/forgot-password">Forgot password?</Link></p>}
       {register && <p className="mt-5 text-sm leading-relaxed auth-muted">If asked to confirm your email, open the link in the same browser used to register. Check your spam folder if needed.</p>}
       <p className="mt-8 text-center text-sm auth-muted">{register ? "Already have an account?" : "New to ProjectFlow?"} <Link className="text-link" href={`${register ? "/login" : "/register"}${continueInvitation ? "?next=invitation" : ""}`}>{register ? "Sign in" : "Create an account"}</Link></p>
     </>
