@@ -47,4 +47,7 @@ public class CollaborationController {
     public CollaborationService.Unread unread(@PathVariable UUID organizationId,@AuthenticationPrincipal Jwt jwt) { return collaboration.unread(organizationId,user(jwt)); }
     @PatchMapping("/notifications/{notificationId}/read")
     public ResponseEntity<Void> read(@PathVariable UUID organizationId,@PathVariable UUID notificationId,@AuthenticationPrincipal Jwt jwt) { collaboration.read(organizationId,notificationId,user(jwt)); return ResponseEntity.noContent().build(); }
+    @PatchMapping("/notifications/read-all")
+    public ResponseEntity<Void> readAll(@PathVariable UUID organizationId,@AuthenticationPrincipal Jwt jwt) { collaboration.readAll(organizationId,user(jwt)); return ResponseEntity.noContent().build(); }
+
 }

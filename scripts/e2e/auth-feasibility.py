@@ -373,7 +373,10 @@ def main():
         migration_env = {**env, "DB_URL": jdbc, "DB_USERNAME": "spike_migration", "DB_PASSWORD": passwords["migration"]}
         execute(["java", "--class-path", cp, str(migrate)], child_env=migration_env, timeout=60)
         sql("GRANT USAGE ON SCHEMA projectflow TO spike_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA projectflow TO spike_runtime; REVOKE ALL ON projectflow.flyway_schema_history FROM spike_runtime;")
-        if sql("SELECT count(*) FROM projectflow.flyway_schema_history WHERE success;", scalar=True) != "7":
+        inventory = sql(
+            "SELECT string_agg(version || ':' || success::text, ',' ORDER BY installed_rank) "
+            "FROM projectflow.flyway_schema_history WHERE version IS NOT NULL;", scalar=True)
+        if inventory != ",".join(f"{version}:true" for version in range(1, 11)):
             raise RuntimeError("Migration inventory mismatch")
         if sql("SELECT current_user='spike_runtime' AND NOT has_schema_privilege(current_user,'projectflow','CREATE') AND NOT has_schema_privilege(current_user,'public','CREATE') AND NOT pg_has_role(current_user,'spike_migration','MEMBER') AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls) FROM pg_roles WHERE rolname=current_user;", "spike_runtime", True) != "t":
             raise RuntimeError("Restricted runtime guard failed")
@@ -390,7 +393,7 @@ def main():
         status, identity = request(backend_origin + "/api/v1/users/me", headers={"Authorization": "Bearer " + session["access_token"]})
         if status != 200 or identity.get("id") != user_id:
             raise RuntimeError("Spring did not validate real local identity")
-        report["checks"].update(springRealTokenIdentity=True, springAnonymousDenied=True, restrictedRuntime=True, sevenMigrations=True)
+        report["checks"].update(springRealTokenIdentity=True, springAnonymousDenied=True, restrictedRuntime=True, v1ToV10Migrations=True)
         stage = "next-real-browser"
         next_env = {**env, "NEXT_PUBLIC_SITE_URL": site, "NEXT_PUBLIC_API_URL": backend_origin, "NEXT_PUBLIC_SUPABASE_URL": gateway, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": keys["anon"]}
         launch(["node", str(frontend / "node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", str(frontend_port)], next_env, frontend, "next.log")

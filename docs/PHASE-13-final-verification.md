@@ -744,7 +744,7 @@ gh pr list --repo kaviigfr/ProjectFlow --state open --json number,title,headRefN
 # Public API probes use Python urllib, no Authorization header; results in github-access.json.
 
 # In R/repo/backend; only disposable local test databases:
-DOCKER_HOST=unix://$HOME/.docker/run/docker.sock \
+DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" \
 TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw -B -ntp verify
 
 # Built JAR copied into R/scan; sentinel coverage checked from actual JSON:
@@ -985,7 +985,7 @@ gh api repos/kaviigfr/ProjectFlow/pulls/PR_NUMBER/files
 gh run view 43589552323 --repo kaviigfr/ProjectFlow --job FRONTEND_JOB_ID --log
 
 # R/repo/backend:
-DOCKER_HOST=unix://$HOME/.docker/run/docker.sock \
+DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" \
 TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw -B -ntp verify
 # Cold wrapper check: isolated MAVEN_USER_HOME, cleared wrapper auth/repository overrides:
 MAVEN_USER_HOME="$R/cold-maven" MVNW_VERBOSE=true ./mvnw -v

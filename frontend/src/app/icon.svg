@@ -1,0 +1,6 @@
+<!-- Copyright (C) 2026 AMKGeethika -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#191426"/>
+  <path d="M8 24V8h9a6 6 0 0 1 0 12h-5v4zm4-8h5a2 2 0 0 0 0-4h-5z" fill="#c4a5ff"/>
+</svg>

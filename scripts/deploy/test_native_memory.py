@@ -17,7 +17,7 @@ import native_memory_support as support
 
 class GateTests(unittest.TestCase):
     def report(self, peak=300 * 1048576):
-        checks = ['sevenMigrations', 'runtimeNoAuthSelect', 'runtimeRestricted', 'health',
+        checks = ['v1ToV10Migrations', 'runtimeNoAuthSelect', 'runtimeRestricted', 'health',
                   'invalidSignature401', 'anonymous401', 'expired401', 'wrongAudience401',
                   'identity200', 'profile200', 'organization201', 'organizationRead200',
                   'persistedOrganization', 'effectiveLimits', 'nonRootAMD64', 'launchPolicy', 'idleHealth']

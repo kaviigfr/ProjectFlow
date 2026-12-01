@@ -56,6 +56,16 @@ class BackendApplicationTests {
     @AfterAll
     static void stopJwks() { JWKS.stop(0); }
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.chat.ChatService chatService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.task.MyTasksService myTasksService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.activity.OrganizationActivityService organizationActivityService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.chat.ChatRepository chatRepository;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.projectflow.backend.chat.ChatEvents chatEvents;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.user.UserService users;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.projectflow.backend.organization.OrganizationService organizations;

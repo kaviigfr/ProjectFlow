@@ -9,7 +9,7 @@ import org.springframework.stereotype.Repository;
 public class TaskRepository {
     private final JdbcTemplate jdbc;
     public TaskRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
-    private static final RowMapper<Task> MAPPER = (rs, row) -> new Task(
+    static final RowMapper<Task> MAPPER = (rs, row) -> new Task(
             rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getObject("project_id", UUID.class),
             rs.getString("title"), rs.getString("description"), TaskStatus.valueOf(rs.getString("status")),
             TaskPriority.valueOf(rs.getString("priority")), rs.getObject("due_date", LocalDate.class),

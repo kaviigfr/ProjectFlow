@@ -2,7 +2,7 @@ import { isUuid } from "./projects.ts";
 export type Comment = { id: string; organizationId: string; taskId: string; authorId: string | null; authorName: string | null; body: string | null; version: number; createdAt: string; updatedAt: string; deletedAt: string | null };
 export const EVENT_TYPES = ["TASK_CREATED", "STATUS_CHANGED", "PRIORITY_CHANGED", "ASSIGNEE_CHANGED", "TASK_EDITED", "COMMENT_CREATED", "COMMENT_EDITED", "COMMENT_DELETED", "SPRINT_CHANGED", "ESTIMATE_CHANGED"] as const;
 export type Activity = { id: string; organizationId: string; taskId: string; actorId: string | null; actorName: string | null; eventType: typeof EVENT_TYPES[number]; fieldName: string | null; beforeValue: string | null; afterValue: string | null; commentId: string | null; createdAt: string };
-export type Notification = { id: string; organizationId: string; projectId: string; taskId: string; kind: "MENTION" | "TASK_ASSIGNED"; createdAt: string; readAt: string | null };
+export type Notification = { id: string; organizationId: string; projectId: string | null; taskId: string | null; conversationId?: string; messageId?: string | null; kind: "MENTION" | "TASK_ASSIGNED" | "CHAT_MESSAGE" | "CHAT_MENTION" | "CHAT_REPLY" | "CHANNEL_INVITE"; createdAt: string; readAt: string | null };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 export const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const date = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
@@ -22,8 +22,13 @@ export function parseActivity(v: unknown, org: string, task: string): Activity |
   return { id: v.id, organizationId: org, taskId: task, actorId: v.actorId, actorName: v.actorName, eventType: v.eventType as Activity["eventType"], fieldName: v.fieldName as string | null, beforeValue: v.beforeValue, afterValue: v.afterValue, commentId: v.commentId, createdAt: v.createdAt };
 }
 export function parseNotification(v: unknown, org: string): Notification | null {
-  if (!object(v) || !uuid(v.id) || v.organizationId !== org || !uuid(v.projectId) || !uuid(v.taskId) || !["MENTION", "TASK_ASSIGNED"].includes(String(v.kind)) || !date(v.createdAt) || !(v.readAt === null || date(v.readAt))) return null;
-  return { id: v.id, organizationId: org, projectId: v.projectId, taskId: v.taskId, kind: v.kind as Notification["kind"], createdAt: v.createdAt, readAt: v.readAt };
+  if (!object(v)||!uuid(v.id)||v.organizationId!==org||!date(v.createdAt)||!(v.readAt===null||date(v.readAt)))return null;
+  if (["CHAT_MESSAGE","CHAT_MENTION","CHAT_REPLY","CHANNEL_INVITE"].includes(String(v.kind))) {
+    if(v.projectId!==null||v.taskId!==null||!uuid(v.conversationId)||!(v.messageId===null||uuid(v.messageId))||v.kind!=="CHANNEL_INVITE"&&v.messageId===null)return null;
+    return {id:v.id,organizationId:org,projectId:null,taskId:null,conversationId:v.conversationId,messageId:v.messageId as string|null,kind:v.kind as Notification["kind"],createdAt:v.createdAt,readAt:v.readAt as string|null};
+  }
+  if(!uuid(v.projectId)||!uuid(v.taskId)||!["MENTION","TASK_ASSIGNED"].includes(String(v.kind)))return null;
+  return {id:v.id,organizationId:org,projectId:v.projectId,taskId:v.taskId,kind:v.kind as Notification["kind"],createdAt:v.createdAt,readAt:v.readAt as string|null};
 }
 export function parsePage<T>(raw: unknown, parse: (v: unknown) => T | null): Page<T> | null {
   if (!object(raw) || !Array.isArray(raw.items) || raw.items.length > 50 || !(raw.nextCursor === null || (typeof raw.nextCursor === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(raw.nextCursor)))) return null;

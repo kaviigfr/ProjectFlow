@@ -24,6 +24,10 @@ public class UserController {
     public UserProfile profile(@AuthenticationPrincipal Jwt jwt) {
         return users.profile(UUID.fromString(jwt.getSubject()));
     }
+    @PatchMapping("/profile")
+    public UserProfile updateProfile(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ProvisionRequest request) {
+        return users.updateDisplayName(UUID.fromString(jwt.getSubject()), request.fullName());
+    }
     public record ProvisionRequest(@NotBlank @Size(max = 150) String fullName) {}
     public record CurrentUser(UUID id) {}
 }

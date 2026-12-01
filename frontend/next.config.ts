@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 import { securityHeaders } from "./src/lib/security-headers.ts";
 
+import { withRecoveryPrivacy } from "./src/lib/password-recovery-next-config.ts";
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -15,4 +17,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withRecoveryPrivacy(nextConfig);

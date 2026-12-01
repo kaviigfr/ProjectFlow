@@ -198,4 +198,102 @@ class CollectionPaginationIntegrationTests {
         mvc.perform(get("/api/v1/organizations").with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(0)).andExpect(jsonPath("$.items").isEmpty());
     }
 
+    private UUID mineTask(UUID org,UUID proj,UUID actor,UUID assignee,String title) {
+        return jdbc.queryForObject("INSERT INTO projectflow.tasks(organization_id,project_id,created_by,assignee_id,title) VALUES (?,?,?,?,?) RETURNING id",UUID.class,org,proj,actor,assignee,title);
+    }
+    private String mine(){return "/api/v1/organizations/"+organization+"/tasks/mine";}
+    @Test void myTasksScopesAssignmentAcrossProjectsAndOrganizations() throws Exception {
+        UUID a=mineTask(organization,project,owner,member,"Alpha"),b=mineTask(organization,siblingProject,owner,member,"Beta");
+        mineTask(organization,project,owner,null,"Unassigned");mineTask(organization,project,owner,admin,"Someone else");
+        membership(otherOrganization,member,"MEMBER");mineTask(otherOrganization,otherProject,otherOwner,member,"Other tenant");
+        mvc.perform(get(mine()).with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(2)).andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.items[0].assigneeName").value("Member"));
+        mvc.perform(get(mine()).with(as(outsider))).andExpect(status().isNotFound());
+        mvc.perform(get(mine())).andExpect(status().isUnauthorized());
+        mvc.perform(get(mine()).with(as(owner))).andExpect(jsonPath("$.totalCount").value(0));
+        mvc.perform(get(mine()).param("projectId",otherProject.toString()).with(as(member))).andExpect(status().isNotFound());
+        for(String query:java.util.List.of("userId="+owner,"sort=UNSAFE","limit=51","status=INVALID","sprint=bad","status=TODO&status=DONE"))
+            mvc.perform(get(mine()+"?"+query).with(as(member))).andExpect(status().isBadRequest());
+        mvc.perform(get(mine()).param("q",String.valueOf((char)0)).with(as(member))).andExpect(status().isBadRequest());
+        assertNotEquals(a,b);
+    }
+    @Test void myTasksKeysetsAreBoundToActorFiltersAndSort() throws Exception {
+        for(int i=0;i<12;i++)mineTask(organization,i%2==0?project:siblingProject,owner,member,String.format("Task %02d",i));
+        var ids=new java.util.HashSet<String>();String cursor=null;
+        do {
+            var req=get(mine()).param("limit","3").param("sort","NAME_ASC").with(as(member));if(cursor!=null)req.param("cursor",cursor);
+            var body=mapper.readTree(mvc.perform(req).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertEquals(12,body.get("totalCount").asInt());for(var row:body.get("items"))assertTrue(ids.add(row.get("task").get("id").asText()));
+            cursor=body.get("nextCursor").isNull()?null:body.get("nextCursor").asText();
+            if(cursor!=null){mvc.perform(get(mine()).param("sort","NAME_ASC").param("cursor",cursor).with(as(owner))).andExpect(status().isBadRequest());mvc.perform(get(mine()).param("sort","NAME_ASC").param("q","Task 01").param("cursor",cursor).with(as(member))).andExpect(status().isBadRequest());}
+        }while(cursor!=null);
+        assertEquals(12,ids.size());
+        mvc.perform(get(mine()).param("q"," TASK   01 ").with(as(member))).andExpect(jsonPath("$.totalCount").value(1));
+        mvc.perform(get(mine()).param("projectId",project.toString()).with(as(member))).andExpect(jsonPath("$.totalCount").value(6));
+        jdbc.update("UPDATE projectflow.tasks SET priority='HIGH',status='TODO' WHERE organization_id=? AND title='Task 01'",organization);
+        mvc.perform(get(mine()).param("status","TODO").param("priority","HIGH").with(as(member))).andExpect(jsonPath("$.totalCount").value(1));
+        for(String order:java.util.List.of("CREATED_ASC","CREATED_DESC"))mvc.perform(get(mine()).param("sort",order).with(as(member))).andExpect(status().isOk());
+    }
+    @Test void myTasksPreservesStatusPermissionsSprintLabelsAndMembershipRevocation() throws Exception {
+        UUID task=mineTask(organization,project,owner,member,"Assigned work"),s=sprint();jdbc.update("UPDATE projectflow.tasks SET sprint_id=? WHERE id=?",s,task);
+        mvc.perform(get(mine()).param("sprint",s.toString()).with(as(member))).andExpect(jsonPath("$.items[0].sprintName").value("Sprint"));
+        mvc.perform(get(mine()).param("sprint","none").with(as(member))).andExpect(jsonPath("$.totalCount").value(0));
+        mvc.perform(patch(tasks()+"/"+task).with(as(member)).contentType("application/json").content("{\"status\":\"DONE\"}")).andExpect(status().isOk());
+        mvc.perform(get(mine()).param("status","DONE").with(as(member))).andExpect(jsonPath("$.totalCount").value(1));
+        UUID other=mineTask(organization,project,owner,admin,"Not yours");
+        mvc.perform(patch(tasks()+"/"+other).with(as(member)).contentType("application/json").content("{\"status\":\"DONE\"}")).andExpect(status().isForbidden());
+        jdbc.update("UPDATE projectflow.tasks SET assignee_id=NULL WHERE id=?",task);mvc.perform(get(mine()).with(as(member))).andExpect(jsonPath("$.totalCount").value(0));
+        jdbc.update("DELETE FROM projectflow.organization_memberships WHERE organization_id=? AND user_id=?",organization,member);
+        mvc.perform(get(mine()).with(as(member))).andExpect(status().isNotFound());
+    }
+
+    private String orgActivity(){return "/api/v1/organizations/"+organization+"/activity";}
+    @Test void organizationActivityReusesRealRecordsAndRejectsOutsiders() throws Exception {
+        UUID task=assigned();
+        mvc.perform(patch(tasks()+"/"+task).with(as(member)).contentType("application/json").content("{\"status\":\"DONE\"}")).andExpect(status().isOk());
+        mvc.perform(patch(tasks()+"/"+task).with(as(owner)).contentType("application/json").content("{\"priority\":\"HIGH\"}")).andExpect(status().isOk());
+        mvc.perform(patch(tasks()+"/"+task).with(as(owner)).contentType("application/json").content("{\"assigneeId\":\""+admin+"\"}")).andExpect(status().isOk());
+        mvc.perform(get(orgActivity()).with(as(member))).andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(6)); // 2 projects + task creation/assignment/status/priority.
+        mvc.perform(get(orgActivity()).param("type","STATUS_CHANGED").param("actorId",member.toString()).with(as(owner))).andExpect(jsonPath("$.items[0].actorName").value("Member")).andExpect(jsonPath("$.items[0].taskId").value(task.toString()));
+        mvc.perform(get(orgActivity()).param("projectId",siblingProject.toString()).with(as(member))).andExpect(jsonPath("$.totalCount").value(1));
+        mvc.perform(get(orgActivity()).with(as(outsider))).andExpect(status().isNotFound());mvc.perform(get(orgActivity())).andExpect(status().isUnauthorized());
+        mvc.perform(get(orgActivity()).param("projectId",otherProject.toString()).with(as(member))).andExpect(status().isNotFound());
+        for(String type:java.util.List.of("PROJECT_UPDATED","MEMBER_REMOVED","COMMENT_CREATED"))mvc.perform(get(orgActivity()).param("type",type).with(as(owner))).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE projectflow.projects SET name='Updated name',updated_at=clock_timestamp() WHERE id=?",project);
+        mvc.perform(get(orgActivity()).param("type","PROJECT_CREATED").with(as(member))).andExpect(jsonPath("$.totalCount").value(2));
+        membership(otherOrganization,member,"MEMBER");mineTask(otherOrganization,otherProject,otherOwner,member,"Other workspace task");
+        mvc.perform(get(orgActivity()).param("type","PROJECT_CREATED").with(as(member))).andExpect(jsonPath("$.totalCount").value(2));
+    }
+    @Test void activityPaginationHandlesCrossSourceUuidCollisionsAndDeletedBoundaries() throws Exception {
+        UUID task=mineTask(organization,project,owner,member,"Audited");UUID shared=project;
+        jdbc.update("INSERT INTO projectflow.task_activity(id,organization_id,task_id,actor_id,event_type,created_at) VALUES (?,?,?,?,'TASK_CREATED',TIMESTAMPTZ '2026-11-01 12:00:00.123456+00')",shared,organization,task,member);
+        jdbc.update("UPDATE projectflow.projects SET created_at=TIMESTAMPTZ '2026-11-01 12:00:00.123456+00' WHERE organization_id=?",organization);
+        UUID sprint=sprint();jdbc.update("INSERT INTO projectflow.sprint_history(id,organization_id,project_id,sprint_id,actor_id,action,created_at) VALUES (?,?,?,?,?,'CREATED',TIMESTAMPTZ '2026-11-01 12:00:00.123456+00')",shared,organization,project,sprint,owner);
+        var ids=new java.util.HashSet<String>();String cursor=null;int pages=0;
+        do{var request=get(orgActivity()).param("limit","1").with(as(member));if(cursor!=null)request.param("cursor",cursor);
+           var body=mapper.readTree(mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+           for(var row:body.get("items"))assertTrue(ids.add(row.get("id").asText()));cursor=body.get("nextCursor").isNull()?null:body.get("nextCursor").asText();pages++;
+           if(cursor!=null){mvc.perform(get(orgActivity()).param("cursor",cursor).with(as(owner))).andExpect(status().isBadRequest());mvc.perform(get(orgActivity()).param("cursor",cursor).param("type","PROJECT_CREATED").with(as(member))).andExpect(status().isBadRequest());}
+        }while(cursor!=null&&pages<10);
+        assertEquals(4,ids.size());assertTrue(ids.contains("TASK:"+shared));assertTrue(ids.contains("SPRINT:"+shared));assertTrue(ids.contains("PROJECT:"+shared));
+        var first=mapper.readTree(mvc.perform(get(orgActivity()).param("limit","1").with(as(member))).andReturn().getResponse().getContentAsString());String boundary=first.get("nextCursor").asText();
+        jdbc.update("DELETE FROM projectflow.tasks WHERE id=?",task); // Cascades task audit, not a synthetic deletion event.
+        mvc.perform(get(orgActivity()).param("cursor",boundary).with(as(member))).andExpect(status().isOk());
+        mvc.perform(get(orgActivity()).param("type","TASK_CREATED").with(as(member))).andExpect(jsonPath("$.totalCount").value(0));
+        jdbc.update("UPDATE projectflow.sprint_history SET actor_id=? WHERE sprint_id=?",admin,sprint);
+        jdbc.update("DELETE FROM projectflow.app_users WHERE id=?",admin);
+        mvc.perform(get(orgActivity()).param("type","SPRINT_CREATED").with(as(member))).andExpect(jsonPath("$.items[0].actorName").isEmpty());
+        jdbc.update("DELETE FROM projectflow.organization_memberships WHERE organization_id=? AND user_id=?",organization,member);
+        mvc.perform(get(orgActivity()).with(as(member))).andExpect(status().isNotFound());
+    }
+
+    @Test void invitationAcceptanceActivityIsManagerOnlyAndContainsNoDeliverySecrets() throws Exception {
+        invitation(99);
+        jdbc.update("UPDATE projectflow.organization_invitations SET accepted_at=clock_timestamp(),accepted_by=? WHERE organization_id=?",member,organization);
+        var response=mvc.perform(get(orgActivity()).param("type","INVITATION_ACCEPTED").with(as(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.totalCount").value(1)).andExpect(jsonPath("$.items[0].actorName").value("Member")).andExpect(jsonPath("$.items[0].projectId").isEmpty()).andReturn().getResponse().getContentAsString();
+        assertFalse(response.contains("token_hash"));assertFalse(response.contains("email"));assertFalse(response.contains("@example.test"));
+        mvc.perform(get(orgActivity()).param("type","INVITATION_ACCEPTED").with(as(member))).andExpect(status().isForbidden());
+        mvc.perform(get(orgActivity()).with(as(member))).andExpect(jsonPath("$.totalCount").value(2));
+        mvc.perform(get(orgActivity()).param("type","INVITATION_ACCEPTED").with(as(admin))).andExpect(status().isOk());
+    }
+
 }

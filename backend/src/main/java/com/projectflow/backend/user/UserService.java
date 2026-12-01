@@ -15,9 +15,16 @@ public class UserService {
         users.provision(id, name.strip());
         return profile(id);
     }
+    @Transactional
+    public UserProfile updateDisplayName(UUID id, String name) {
+        return users.updateDisplayName(id, name.strip()).orElseThrow(UserService::profileNotFound);
+    }
     @Transactional(readOnly = true)
     public UserProfile profile(UUID id) {
-        return users.find(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
-                "PROFILE_NOT_FOUND", "Application profile has not been provisioned."));
+        return users.find(id).orElseThrow(UserService::profileNotFound);
+    }
+
+    private static ApiException profileNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Application profile has not been provisioned.");
     }
 }

@@ -1,0 +1,20 @@
+ProjectFlow
+Copyright (C) 2026 AMKGeethika
+
+Original ProjectFlow code and project documentation are licensed under
+AGPL-3.0-only. See LICENSE. This notice does not relicense third-party material.
+
+The Apache Maven Wrapper scripts retain their Apache Software Foundation
+notices and Apache-2.0 license. See licenses/Apache-2.0.txt and
+licenses/maven-wrapper-NOTICE.txt. Preserve those files and the script headers.
+
+Feather icon geometry and historical Next.js starter assets retain their MIT
+notices in licenses/Feather-MIT.txt, licenses/Next-MIT.txt (2024),
+and licenses/Next-2025-MIT.txt (2025).
+
+Lucide messaging glyphs retain the ISC and inherited Feather MIT notices in
+frontend/src/components/icons/LUCIDE-LICENSE.txt.
+
+Dependencies and upstream assets retain their own copyrights and licenses.
+See THIRD_PARTY_NOTICES.md and docs/release/npm-license-inventory.json.
+This project notice adds no restrictions beyond the applicable licenses.

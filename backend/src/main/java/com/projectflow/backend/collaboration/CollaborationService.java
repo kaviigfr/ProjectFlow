@@ -22,7 +22,7 @@ public class CollaborationService {
     }
     public record Activity(UUID id, UUID organizationId, UUID taskId, UUID actorId, String actorName, String eventType,
                            String fieldName, String beforeValue, String afterValue, UUID commentId, OffsetDateTime createdAt) {}
-    public record Notification(UUID id, UUID organizationId, UUID projectId, UUID taskId, String kind, OffsetDateTime createdAt, OffsetDateTime readAt) {}
+    public record Notification(UUID id, UUID organizationId, UUID projectId, UUID taskId, String kind, OffsetDateTime createdAt, OffsetDateTime readAt, UUID conversationId, UUID messageId) {}
     public record Unread(long count) {}
     private record Position(OffsetDateTime at, UUID id) {}
     private final JdbcTemplate jdbc;
@@ -31,7 +31,7 @@ public class CollaborationService {
     public CollaborationService(JdbcTemplate jdbc, ProjectRepository projects, TaskRepository tasks) { this.jdbc = jdbc; this.projects = projects; this.tasks = tasks; }
     private static final RowMapper<Comment> COMMENTS = (r,n) -> new Comment(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getObject("task_id",UUID.class),r.getObject("author_id",UUID.class),r.getString("author_name"),r.getString("body"),r.getInt("version"),r.getObject("created_at",OffsetDateTime.class),r.getObject("updated_at",OffsetDateTime.class),r.getObject("deleted_at",OffsetDateTime.class));
     private static final RowMapper<Activity> ACTIVITIES = (r,n) -> new Activity(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getObject("task_id",UUID.class),r.getObject("actor_id",UUID.class),r.getString("actor_name"),r.getString("event_type"),r.getString("field_name"),r.getString("before_value"),r.getString("after_value"),r.getObject("comment_id",UUID.class),r.getObject("created_at",OffsetDateTime.class));
-    private static final RowMapper<Notification> NOTIFICATIONS = (r,n) -> new Notification(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getObject("project_id",UUID.class),r.getObject("task_id",UUID.class),r.getString("kind"),r.getObject("created_at",OffsetDateTime.class),r.getObject("read_at",OffsetDateTime.class));
+    private static final RowMapper<Notification> NOTIFICATIONS = (r,n) -> new Notification(r.getObject("id",UUID.class),r.getObject("organization_id",UUID.class),r.getObject("project_id",UUID.class),r.getObject("task_id",UUID.class),r.getString("kind"),r.getObject("created_at",OffsetDateTime.class),r.getObject("read_at",OffsetDateTime.class),r.getObject("conversation_id",UUID.class),r.getObject("message_id",UUID.class));
     private ApiException error(HttpStatus status, String code) { return new ApiException(status,code,"Collaboration request could not be completed."); }
     private void member(UUID org, UUID user, boolean lock) { projects.membershipRole(org,user,lock).orElseThrow(() -> error(HttpStatus.NOT_FOUND,"ORGANIZATION_NOT_FOUND")); }
     private Task scope(UUID org, UUID project, UUID task, UUID user, boolean lock) {
@@ -174,18 +174,24 @@ public class CollaborationService {
     public Page<Notification> notifications(UUID org, UUID user, int limit, String before) {
         member(org,user,false); size(limit); Position position=cursor(before);
         List<Object> args=new ArrayList<>(List.of(org,user)); String condition=after("n",position,args); args.add(limit+1);
-        var rows=jdbc.query("SELECT n.*,a.task_id,t.project_id FROM projectflow.notifications n JOIN projectflow.task_activity a ON a.id=n.activity_id AND a.organization_id=n.organization_id JOIN projectflow.tasks t ON t.id=a.task_id AND t.organization_id=a.organization_id WHERE n.organization_id=? AND n.recipient_id=?"+condition+" ORDER BY n.created_at DESC,n.id DESC LIMIT ?",NOTIFICATIONS,args.toArray());
+        var rows=jdbc.query("SELECT n.*,a.task_id,t.project_id FROM projectflow.notifications n LEFT JOIN projectflow.task_activity a ON a.id=n.activity_id AND a.organization_id=n.organization_id LEFT JOIN projectflow.tasks t ON t.id=a.task_id AND t.organization_id=a.organization_id WHERE n.organization_id=? AND n.recipient_id=?"+VISIBLE.replace("notifications.","n.")+condition+" ORDER BY n.created_at DESC,n.id DESC LIMIT ?",NOTIFICATIONS,args.toArray());
         boolean more=rows.size()>limit; var items=rows.subList(0,Math.min(rows.size(),limit));
         return new Page<>(items,more?encode(items.getLast().createdAt(),items.getLast().id()):null);
     }
+    private static final String VISIBLE=" AND (conversation_id IS NULL OR EXISTS(SELECT 1 FROM projectflow.chat_participants cp JOIN projectflow.organization_memberships cm ON cm.organization_id=cp.organization_id AND cm.user_id=cp.user_id WHERE cp.organization_id=notifications.organization_id AND cp.conversation_id=notifications.conversation_id AND cp.user_id=notifications.recipient_id))";
     @Transactional(readOnly=true)
     public Unread unread(UUID org, UUID user) {
-        member(org,user,false); return new Unread(jdbc.queryForObject("SELECT count(*) FROM projectflow.notifications WHERE organization_id=? AND recipient_id=? AND read_at IS NULL",Long.class,org,user));
+        member(org,user,false); return new Unread(jdbc.queryForObject("SELECT count(*) FROM projectflow.notifications WHERE organization_id=? AND recipient_id=? AND read_at IS NULL"+VISIBLE,Long.class,org,user));
     }
     @Transactional
     public void read(UUID org, UUID id, UUID user) {
         member(org,user,true);
-        if (jdbc.update("UPDATE projectflow.notifications SET read_at=COALESCE(read_at,clock_timestamp()) WHERE organization_id=? AND id=? AND recipient_id=?",org,id,user)==0)
+        if (jdbc.update("UPDATE projectflow.notifications SET read_at=COALESCE(read_at,clock_timestamp()) WHERE organization_id=? AND id=? AND recipient_id=?"+VISIBLE,org,id,user)==0)
             throw error(HttpStatus.NOT_FOUND,"NOTIFICATION_NOT_FOUND");
     }
+    @Transactional public void readAll(UUID org,UUID user) {
+        member(org,user,true);
+        jdbc.update("UPDATE projectflow.notifications SET read_at=coalesce(read_at,clock_timestamp()) WHERE organization_id=? AND recipient_id=? AND read_at IS NULL"+VISIBLE,org,user);
+    }
+
 }
