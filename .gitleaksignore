@@ -1,6 +1,6 @@
 # Reviewed false positives: historical deployment-policy prose, not credential values.
 # Exact commit/file/rule/line fingerprints only; future findings remain blocking.
 # TLS certificate-validation policy (Phase 15C).
-cb7482a7f4310537e17464e26e0330b66cbcc3a3:docs/PHASE-15C-hosting-validation.md:generic-api-key:76
+0c7a8ba71931b03235f4da86d3b22a271e837b0a:docs/PHASE-15C-hosting-validation.md:generic-api-key:76
 # HTTPS/cookie/header verification policy (Phase 15B).
-231df8213028a3999c36afb9a848ddf2bb775939:docs/PHASE-15B-free-hosting.md:generic-api-key:136
+e6c3223f521d10a402a8fdcc3be74a2d7874e029:docs/PHASE-15B-free-hosting.md:generic-api-key:136
