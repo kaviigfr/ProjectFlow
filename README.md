@@ -1,125 +1,96 @@
 # ProjectFlow
 
-Enterprise Project & Workflow Management System
+ProjectFlow is an open-source workspace for planning projects, managing tasks and
+sprints, and collaborating with your team. Each organization has its own
+projects, members, conversations, and activity.
 
-## Overview
+**v1.0.0-beta.1 is a source release.** Docker-dependent acceptance and hosted
+database reconciliation are pending. Production email delivery is disabled.
+See the [release notes](docs/release/RELEASE-NOTES.md) for validation and limits.
 
-ProjectFlow is a multi-tenant SaaS application designed
-to help organizations manage projects, tasks, teams,
-workflows, and collaboration.
+## Features
 
-## Technology Stack
+- Organization-scoped workspaces with role-based permissions and invitations.
+- Project planning, Kanban tasks, sprint backlogs, and sprint history.
+- Team messaging with direct messages, public and private channels, replies,
+  reactions, mentions, typing indicators, unread counts, and notifications.
+- Cross-project My Tasks, organization Activity Feed, and project analytics.
+- Account registration, profile editing, and optional password recovery.
+- Responsive workspaces with light and dark themes.
 
-### Frontend
-- Next.js
-- React
-- TypeScript
-- Tailwind CSS
+## Screenshots
 
-### Backend
-- Java 25
-- Spring Boot
-- Spring Security
-- Spring Data JPA
+Chromium captures of the workspace components with synthetic organization and
+project data.
 
-### Database & Authentication
-- Supabase PostgreSQL
-- Supabase Auth
+| Light theme | Dark theme |
+| --- | --- |
+| ![Light workspace overview with a synthetic project](docs/release/screenshots/workspace-light.webp) | ![Dark workspace overview with a synthetic project](docs/release/screenshots/workspace-dark.webp) |
 
-### Quality Assurance
-- JUnit
-- Playwright
-- Postman
+## Stack and architecture
 
-### DevOps & Security
-- Docker
-- GitHub Actions
-- AWS (planned)
+The frontend uses Next.js, React, TypeScript, and Tailwind CSS. The backend
+uses Java 25, Spring Boot, Spring Security, and Flyway. Supabase Auth issues
+ES256 user tokens. The server-side Next.js proxy forwards authenticated requests
+to Spring, which validates tokens and enforces organization membership and role
+permissions. PostgreSQL holds application data and the Auth identity referenced
+by each profile. Notification and chat updates use an event stream to refresh
+authorized views.
 
-## Architecture
+## Local installation
 
-Next.js serves the workspace and proxies authenticated requests to the Spring
-Boot API. Supabase Auth issues user tokens. Spring verifies those tokens and
-scopes access by organization membership and role. PostgreSQL stores tasks,
-sprints, collaboration, messaging and notifications. The messaging stream
-invalidates browser data, and authorized REST requests retrieve current state.
+1. Install Java 25, Node 24, npm, and PostgreSQL with a supported Supabase Auth
+   setup. Auth and the application must use the same database.
+2. Set up the migration role, apply Flyway V1–V10, and grant the restricted
+   runtime role access. Follow the [installation and migration guide](docs/release/INSTALLATION.md).
+3. Configure the backend using private process environment variables.
+   The backend needs `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`,
+   `SUPABASE_JWT_ISSUER`, and `SUPABASE_JWKS_URI`. Keep
+   `SPRING_FLYWAY_ENABLED=false` when running as the restricted role.
+4. Configure the frontend with a local `.env.local` based on the
+   [example](frontend/.env.local.example). Use the Auth publishable key,
+   the local API URL, and the canonical frontend origin. Keep database,
+   signing, and provider secrets on the server. Allowlist the exact Auth
+   confirmation callback.
 
-See [installation, migration and deployment](docs/release/INSTALLATION.md)
-and [release notes](docs/release/RELEASE-NOTES.md).
+After setup, run the backend and frontend in separate terminals.
 
-## Status
+```sh
+cd backend
+./mvnw spring-boot:run
+```
 
-ProjectFlow 1.0.0 release candidate for source distribution. Hosted production deployment requires separate staging and operational verification.
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-## License
+The default local frontend is `http://localhost:3000`. See the
+[password recovery guide](docs/TEAM-CHAT-password-recovery.md) for enabling
+recovery and the [invitation guide](docs/BATCH-1-release-integration.md#invitations)
+for development links and delivery configuration.
 
-Copyright (C) 2026 AMKGeethika
+## Verification and limits
 
-Original ProjectFlow code and project documentation are licensed under the
-GNU Affero General Public License, version 3 **only** (`AGPL-3.0-only`).
-See [LICENSE](LICENSE) and [NOTICE](NOTICE). There is no project-level
-"or any later version" grant. The software is provided without warranty as
-specified in the license. Third-party materials retain their own licenses;
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The source candidate passed 220 frontend tests, including Chromium component
+interactions, and 63 database-free backend tests. ESLint, TypeScript, the
+production frontend build, and backend packaging passed. A private PostgreSQL
+fixture passed 121 database integration tests and a populated restore
+rehearsal. Full Docker-dependent browser acceptance against genuine Auth and
+Mailpit remains pending.
 
-When modifying and offering the covered application over a network, comply
-with AGPL section 13 by prominently offering interacting users the Corresponding
-Source of the running version. Provide build/install material and preserve
-required notices; a link to an unrelated or stale branch is insufficient.
-See the [release checklist](docs/PUBLIC-RELEASE-CHECKLIST.md). This preparation
-is not evidence of production readiness or permission to publish secrets.
+Typing state is process-local. Messaging at deployment scale, hosted Auth and
+database reconciliation, and production email delivery require separate
+verification. Account email changes and account deletion are outside this beta.
 
-## Development and verification
+## License, security, and contributions
 
-Start with [backend setup](backend/README.md), [frontend setup](frontend/README.md)
-and the [isolated QA guide](docs/PHASE-14B-qa-guide.md). Use Java 25 and the Node
-version pinned in [.github/workflows/security-ci.yml](.github/workflows/security-ci.yml).
-Use `npm ci` in `frontend` and the Maven wrapper in `backend` for reproducibility.
-The frontend examples contain public placeholders; never put service-role,
-database or signing credentials in browser configuration.
+Copyright (C) 2026 AMKGeethika. Original ProjectFlow code and documentation are
+licensed under the GNU Affero General Public License v3.0 only
+(`AGPL-3.0-only`). Third-party materials retain their own licenses.
+See [LICENSE](LICENSE), [NOTICE](NOTICE), and
+[third-party attribution](THIRD_PARTY_NOTICES.md).
 
-Supabase Auth and the backend application schema must use the same PostgreSQL
-database: application user foreign keys reference genuine `auth.users` records.
-An arbitrary external Auth project paired with an unrelated local database is
-not a working setup. Use the documented disposable harness for automated tests;
-do not fabricate Auth rows or remove foreign keys to work around this requirement.
-The source release includes team messaging and optional password recovery. Private acceptance infrastructure and evidence are excluded.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [SECURITY.md](SECURITY.md)
-for safe vulnerability reporting. Hosted configuration, backups, invitation
-providers and security verification remain separate deployment prerequisites.
-
-### Commands (run only against an intentionally configured environment)
-
-Run each command below from the repository root in its own terminal as needed.
-After installing Java 25, Node 24, Python 3 and Docker, install locked frontend
-packages with `cd frontend && npm ci`. For backend integration tests/build,
-use `cd backend && ./mvnw -B -ntp verify`; the default integration fixtures use
-new disposable PostgreSQL containers, not your development database. These
-commands download dependencies/images on a clean machine.
-
-For interactive development, first provision a supported Supabase Auth/database
-pair and apply the reviewed application migrations with a separate migration
-principal. Configure the backend's `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`,
-`SUPABASE_JWT_ISSUER` and `SUPABASE_JWKS_URI` using private process environment
-values. `DB_URL` is a JDBC PostgreSQL URL. Use ES256 with audience `authenticated`;
-do not copy an unrelated hosted issuer onto a local application database.
-Spring Boot does not automatically read `.env` files. Set
-`SPRING_FLYWAY_ENABLED=false` for the restricted runtime role: default
-`application.properties` enables Flyway. Review migration/permission setup in
-[the free-hosting guide](docs/PHASE-15B-free-hosting.md) before running it;
-this is not a one-command production installer.
-
-Only after that configuration, `cd backend && ./mvnw spring-boot:run` starts the
-local API on port 8080. In a separate terminal, follow `frontend/README.md` to
-create an ignored `.env.local`, then `cd frontend && npm run dev` starts port
-3000. Configure Auth confirmation redirects for that exact frontend origin.
-Default invitations are disabled; no paid delivery provider is required to
-browse or develop the other features. Never run these commands against a
-production database or grant runtime DDL simply to bypass setup failures.
-
-For frontend checks, CI uses `npm run lint`, `npx next typegen`,
-`npx tsc --noEmit` and `npm run build`. Node browser-interaction tests additionally
-require Chrome (`CHROME_PATH`); real-auth Playwright tests require the separate
-isolated harness prerequisites in the QA guide. Do not run Playwright directly
-against a developer or hosted service.
+Follow the [contribution guide](CONTRIBUTING.md) for changes and the
+[security policy](SECURITY.md) for private vulnerability reporting.

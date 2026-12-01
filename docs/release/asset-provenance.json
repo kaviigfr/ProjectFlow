@@ -83,5 +83,19 @@
     "upstream": "https://github.com/lucide-icons/lucide",
     "license_notice": "frontend/src/components/icons/LUCIDE-LICENSE.txt",
     "sha256": "d37f7d3cc61916cb21deb9fd21308ee47b03a735974970af59bd9c2086af8bdc"
+  },
+  {
+    "path": "docs/release/screenshots/workspace-light.webp",
+    "origin": "Chromium capture of ProjectFlow workspace components with synthetic fixture data",
+    "copyright": "Copyright (C) 2026 AMKGeethika",
+    "license": "AGPL-3.0-only",
+    "sha256": "1f041df19981ae7bedbbca1166a7af37fa9885026a807180ba52ef045ae6c9df"
+  },
+  {
+    "path": "docs/release/screenshots/workspace-dark.webp",
+    "origin": "Chromium capture of ProjectFlow workspace components with synthetic fixture data",
+    "copyright": "Copyright (C) 2026 AMKGeethika",
+    "license": "AGPL-3.0-only",
+    "sha256": "df049da53938a3dcc80f9eb2515e7901b2d7af3dd44aca284beb3a9ecc3ce383"
   }
 ]
